@@ -31,6 +31,7 @@
 #include <sys/time.h>
 #include <ucontext.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <unistd.h>
 
 /* SDL 1.2 ABI (32-bit x86).  The engine allocates the SDL_Event on its own
@@ -88,6 +89,7 @@ static getmousefn real_getmouse;
 static unsigned char kbuf[NKEYS];
 static long          kexp[NKEYS];      /* ms (relative) until which key is held */
 static long          btn_exp;
+static long          right_exp;
 static int           have_synth_pos;
 
 /* a fully-formed synthetic event, ready to memcpy into the caller's buffer */
@@ -96,6 +98,7 @@ struct ev { unsigned char b[SDL_EVENT_SIZE]; };
 #define MAXQ 512
 static struct ev q[MAXQ];
 static int qhead, qtail;
+static unsigned long queued_events, delivered_events, completed_steps;
 
 #define MAXSTEP 1024
 struct step { long ms; char act[8]; long a1, a2; char text[64]; int done; };
@@ -115,10 +118,18 @@ static long now_ms(void) {
 }
 
 static struct ev *qpush(void) {
-    if ((qtail + 1) % MAXQ == qhead) return NULL;   /* full: drop */
+    if ((qtail + 1) % MAXQ == qhead) {
+        const char *dir = getenv("SACRED_ROUTE_DIR");
+        if (dir && *dir) {
+            fprintf(stderr, "[autopilot] native route input queue overflow\n");
+            _exit(2);
+        }
+        return NULL;
+    }
     struct ev *e = &q[qtail];
     memset(e->b, 0, SDL_EVENT_SIZE);
     qtail = (qtail + 1) % MAXQ;
+    queued_events++;
     return e;
 }
 
@@ -188,6 +199,7 @@ static void emit_button_n(int x, int y, int down, int button) {
      * like any other button; the engine reads the wheel only as these events,
      * which is why zoom cannot be driven without them. */
     if (down && button == 1) btn_exp = now_ms() - t0_ms + HOLD_MS;
+    if (down && button == 3) right_exp = now_ms() - t0_ms + HOLD_MS;
     struct ev *e = qpush();
     if (!e) return;
     put8(e, BTN_TYPE, down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP);
@@ -197,8 +209,6 @@ static void emit_button_n(int x, int y, int down, int button) {
     put16(e, BTN_X, x);
     put16(e, BTN_Y, y);
 }
-
-static void emit_button(int x, int y, int down) { emit_button_n(x, y, down, 1); }
 
 static void parse_script(const char *s) {
     while (*s && nsteps < MAXSTEP) {
@@ -309,6 +319,7 @@ static void run_due(void) {
         struct step *st = &steps[i];
         if (st->done || t < st->ms) continue;
         st->done = 1;
+        completed_steps++;
         if (!strcmp(st->act, "key")) {
             key_scancode = (int)st->a2;
             emit_key((int)st->a1, 1);
@@ -324,10 +335,11 @@ static void run_due(void) {
                 emit_button_n(mouse_x, mouse_y, 1, (int)st->a1);
                 emit_button_n(mouse_x, mouse_y, 0, (int)st->a1);
             }
-        } else if (!strcmp(st->act, "click")) {
+        } else if (!strcmp(st->act, "click") || !strcmp(st->act, "rclick")) {
+            int button = !strcmp(st->act, "rclick") ? 3 : 1;
             emit_move((int)st->a1, (int)st->a2);
-            emit_button((int)st->a1, (int)st->a2, 1);
-            emit_button((int)st->a1, (int)st->a2, 0);
+            emit_button_n((int)st->a1, (int)st->a2, 1, button);
+            emit_button_n((int)st->a1, (int)st->a2, 0, button);
         } else if (!strcmp(st->act, "hold")) {
             /* 06-02: hold <x> <y> / release -- keep button 1 down across many
              * frames so the engine re-paths toward the cursor every frame
@@ -408,6 +420,7 @@ unsigned char SDL_GetMouseState(int *x, int *y) {
     unsigned char b = real_getmouse ? real_getmouse(&rx, &ry) : 0;
     run_due();
     if (btn_exp > now_ms() - t0_ms) b |= 1;     /* SDL_BUTTON(1) */
+    if (right_exp > now_ms() - t0_ms) b |= 4;   /* SDL_BUTTON(3) */
     if (x) *x = have_synth_pos ? mouse_x : rx;
     if (y) *y = have_synth_pos ? mouse_y : ry;
     if (input_log && (rx != last_polled_x || ry != last_polled_y || b != (unsigned char)last_polled_buttons)) {
@@ -453,7 +466,8 @@ int SDL_GetModState(void) {
  * buffer just before it is presented.  This is the only way to SEE the menu,
  * and without it every click is a blind guess.
  *
- *   SACRED_SHOT="2000,8000,15000"   ms timestamps; writes /tmp/sacred-<ms>.ppm
+ *   SACRED_SHOT="2000,8000,15000"   ms timestamps
+ *   SACRED_SHOT_DIR=/private/run   caller-owned output directory (default /tmp)
  *
  * ponytail: PPM, not PNG -- 20 lines of stdio vs linking libpng, and any
  * viewer/converter reads it.
@@ -470,8 +484,11 @@ typedef void (*swapfn)(void);
 static long shot_at[MAXSHOT];
 static int  nshot, shot_done[MAXSHOT];
 static int  shot_w = 1024, shot_h = 768;
+static const char *shot_dir = "/tmp";
 
 static void shots_init(void) {
+    const char *dir = getenv("SACRED_SHOT_DIR");
+    if (dir && *dir) shot_dir = dir;
     const char *s = getenv("SACRED_SHOT");
     if (!s) return;
     while (*s && nshot < MAXSHOT) {
@@ -692,8 +709,13 @@ static void grab(long t) {
     unsigned char *buf = malloc(n);
     if (!buf) return;
     rp(0, 0, shot_w, shot_h, GL_RGB, GL_UNSIGNED_BYTE, buf);
-    char path[64];
-    snprintf(path, sizeof(path), "/tmp/sacred-%ld.ppm", t);
+    char path[PATH_MAX];
+    int length = snprintf(path, sizeof(path), "%s/sacred-%ld.ppm", shot_dir, t);
+    if (length < 0 || (size_t)length >= sizeof(path)) {
+        fprintf(stderr, "[autopilot] capture path exceeds PATH_MAX\n");
+        free(buf);
+        return;
+    }
     FILE *f = fopen(path, "wb");
     if (f) {
         fprintf(f, "P6\n%d %d\n255\n", shot_w, shot_h);
@@ -703,6 +725,7 @@ static void grab(long t) {
         fclose(f);
         fprintf(stderr, "[autopilot] shot %s\n", path);
     }
+    else fprintf(stderr, "[autopilot] capture open failed: %s\n", path);
     free(buf);
 }
 
@@ -715,6 +738,17 @@ static long fps_prev_t;
 
 void SDL_GL_SwapBuffers(void) {
     static swapfn real_swap;
+    static void (*route_snapshot)(long, long, unsigned long, unsigned long, unsigned long, unsigned long);
+    static int route_resolved;
+    if (!route_resolved) {
+        route_snapshot = dlsym(RTLD_DEFAULT, "sacred_route_snapshot");
+        route_resolved = 1;
+        const char *dir = getenv("SACRED_ROUTE_DIR");
+        if (dir && *dir && !route_snapshot) {
+            fprintf(stderr, "[autopilot] native route observer requested but unavailable\n");
+            _exit(2);
+        }
+    }
     static int inited;
     if (!inited) { inited = 1; shots_init(); dumps_init(); selftest_init(); watch_init(); }   /* lazy: avoids a fwd decl in init() */
     if (!real_swap) real_swap = (swapfn)dlsym(RTLD_NEXT, "SDL_GL_SwapBuffers");
@@ -728,6 +762,7 @@ void SDL_GL_SwapBuffers(void) {
                     t, frames, frames - frames_prev, dt,
                     dt > 0 ? (double)(frames - frames_prev) * 1000.0 / (double)dt : 0.0);
             frames_prev = frames; fps_prev_t = t;
+            if (route_snapshot) route_snapshot(shot_at[i], t, frames, completed_steps, queued_events, delivered_events);
             grab(shot_at[i]);
         }
     for (int i = 0; i < wt_n; i++)
@@ -779,6 +814,7 @@ int SDL_PollEvent(void *event) {
             input_log_line("synthetic-event", detail);
         }
         qhead = (qhead + 1) % MAXQ;
+        delivered_events++;
         return 1;
     }
     return 0;

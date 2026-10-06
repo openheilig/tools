@@ -16,6 +16,7 @@ and `session.sh` runs it against both at once.
 | Tool | What |
 |---|---|
 | `session.sh` | Run ONE script against BOTH engines and report what each drew at the same milliseconds. |
+| `native_route.py` | Hash-pinned LGP frame/state capture with owned profile, event-drain evidence and process lifetime; capture completeness is not route acceptance. |
 | `shot.sh` | Drive retail with a script, capture the framebuffer at given milliseconds. |
 | `look.sh` | See what either engine is drawing, without stealing your display. |
 | `menu.sh` | Emit the script that walks retail's main menu into a world. |
@@ -30,6 +31,83 @@ sh analysis/tools/drive/look.sh port     # or: retail
 
 The frames these produce are what the pixel gates in [../parity/](../parity/)
 consume.
+
+## Native 0.0.1 observation
+
+`native_route.py` is the explicit-input path for the owned LGP1.0.02 oracle,
+not a replacement retail install. It requires the measured executable SHA256,
+the user's working `play.sh` launcher, Python3.11+/Pillow, Xvfb and privately rebuilt
+32-bit `autopilot.so`/`native_route.so`. A different executable is refused;
+Gold ENG/RUS cross-checks do not make these live addresses portable.
+
+```sh
+mkdir -p /private/oracle-bin
+gcc -m32 -shared -fPIC -O2 -std=gnu99 -o /private/oracle-bin/autopilot.so shim/autopilot.c -ldl
+gcc -m32 -shared -fPIC -O2 -std=gnu99 -o /private/oracle-bin/native_route.so shim/native_route.c -ldl
+python3 drive/native_route.py \
+  --install /path/to/owned/lgp-install --preload-dir /private/oracle-bin \
+  --output /private/unique-native-run --input-file /private/authored-input.txt \
+  --shots 24000,56000,68000 --duration 72
+```
+
+The observed bounded reference uses declared routes, not historical Skip Tutorial:
+
+```sh
+sh drive/menu.sh m001-new > /private/m001-new-input.txt
+python3 drive/native_route.py \
+  --install /path/to/owned/lgp-install --preload-dir /private/oracle-bin \
+  --output /private/m001-new --input-file /private/m001-new-input.txt \
+  --shots "$(sh drive/menu.sh m001-new --shots)" \
+  --duration "$(sh drive/menu.sh m001-new --duration)"
+sh drive/menu.sh m001-load > /private/m001-load-input.txt
+python3 drive/native_route.py \
+  --install /path/to/owned/lgp-install --preload-dir /private/oracle-bin \
+  --output /private/m001-restart --profile-source /private/m001-new/home \
+  --input-file /private/m001-load-input.txt \
+  --shots "$(sh drive/menu.sh m001-load --shots)" \
+  --duration "$(sh drive/menu.sh m001-load --duration)"
+```
+
+These emit the actual continuous new/save and fresh-load/Continue/walk input
+timelines. Native loot, foe level and paths can vary; check the authored role
+witnesses, including same-instance equipped ownership and live continuation.
+An empty native drop or a missed request remains a failed checkpoint.
+
+
+The script uses native numeric SDL keysyms and optional physical scancodes,
+not the port's Input Map names/held-duration argument. `rclick X Y` delivers
+ordinary button3 events and its polled held state for inventory equip/use.
+Supported route actions are move/click/rclick/hold/release/key/down/up/wheel;
+malformed, unordered, oversized or unsupported input refuses before launch.
+
+Outputs must be new and outside the installation and this source checkout.
+Each run owns a private passwd-based LGP home, captured input, logs, settings,
+PPM/PNG frames and schema2 state sidecars. `--profile-source /private/old-run/home`
+clones only that private `.lgp/sacred` profile for a fresh-process load; it does
+not modify the source profile or accept a destination inside it. No captures,
+profiles, caches, saves or compiled libraries may be committed or uploaded.
+
+The runner removes inherited alternate executable/runner and mutating observer
+switches. It owns an Xvfb display and waits for the actual exec'd game before
+stopping its server and copying final logs/preferences, including Ctrl-C/SIGTERM
+interruptions. Deadline-exit races retain the actual child exit status.
+It never globally kills `sacred` or removes another run's captures.
+Profile isolation redirects `getpwuid(geteuid())`, because HOME alone does not isolate this LGP build.
+
+The observer reads existing bounded roots and reference-selected tables, never
+allocating/repairing native getters. It records dialogue back-references, quest
+metadata/journal, registered `tot1` actors, raw hero HP/XP and joined inventory.
+State and image share a presented-frame callback. Schema2 also records completed
+input steps and queued/delivered event counts; observer-mode queue overflow is
+fatal, and undrained input invalidates the sidecar.
+
+Missing observer/sidecars, input loss, wrong identity/timeline, invalid roots,
+wrong-sized/corrupt images or incomplete shutdown refuse nonzero and retain
+incomplete private diagnosis. `complete:true` means the requested observation
+set is intact, **not** that its inputs reached the correct location, the hero
+survived, loot was acquired, C0–C5 passed or engine pixels match retail. Native
+route roles and unmet witnesses are in the authored
+[Seraphim route research](https://github.com/openheilig/research/blob/main/engine/seraphim-native-route.md).
 
 ## The script grammar
 
@@ -92,6 +170,11 @@ Two routes, both measured 2026-08-16 at 1024×768:
 |---|---|---|
 | `new` | Ancaria → **Seraphim** → Start Game, tutorial skipped: Silver Creek cathedral, 0 `CalcResults FAILED`. | 34000 |
 | `load` | `./SAVE/GAME01.PAK` → Valor's Fortress. Faster (world at 20 s) but its state is a savegame, not a fresh world. | 60000 |
+
+These are historical driver routes. `new` deliberately skips the tutorial;
+it does not prove 0.0.1's ordinary `exit01` acknowledgement, fought robber
+objective or subsequent item/save consequences.
+
 
 `new` is the parity route — a fresh campaign is the same world on both
 engines, a savegame is not. Its first use found the camera bug: the port and

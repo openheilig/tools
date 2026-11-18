@@ -1,8 +1,9 @@
 # granny_oracle — calling RAD's Granny runtime
 
-**Status:** Built, and the thing it was built to do is blocked
-**Purpose:** Call the shipped Granny converter on a Sacred `.GRN` and read what
-it produces, as an independent check on our own decoder.
+**Status:** Historical Granny2 converter is blocked. Separate native1 export-only
+observation succeeded2026-10-12 in private scratch; it is not a new public probe.
+**Purpose:** Record the converter investigation and its scope separately from
+bounded native1 control witnesses.
 
 Clean-room posture: this harness only **calls exported functions and reads
 their output**. Nothing here is decompiled, disassembled, or derived from
@@ -51,6 +52,35 @@ nonexistent paths, which is what proves the fault is content-triggered. The
 full investigation, its two corrections and the control that closed it are in
 [research/engine/granny-runtime-oracle.md](https://github.com/openheilig/research/blob/main/engine/granny-runtime-oracle.md).
 Read that before opening a new hypothesis; three were tried and closed.
+
+## Native1 distinction — 2026-10-12
+
+The identity-bound native1 DLL opens the selected Seraphim body/idle and creates
+a control through exports without Granny2 conversion. Query/error output
+preservation, rate/lifetime and one installed bone-transform effect are observed.
+Source-matched zero-time refresh also changes bone output at an unchanged clock.
+An isolated incoming envelope converges to full, but same-clock repetition during
+fade can change output again. A subsequent bounded paired walk/idle API handoff
+matches its incoming reference at the transition deadline; early promotion does
+not finish the fade. A subsequent real retail actor witness binds talk→idle and
+fresh-control idle→idle presented-frame promotions, clips and rate. Startup
+motion0/no-control samples, internal timing, finished pose and GPU parity remain
+unqualified; getters alone do not establish effective weight or future-state
+noninterference.
+A separate raw-only retail control reproduces startup7/2/motion0 without SDK
+calls. That refutes getters as a necessary cause, not all future-state effects;
+actual hardware entry/return and state-writer evidence now binds the later2→6.
+Passive clock controls expose a scheduling gate. A subsequent complete passive
+timer capture reproduces one stuck path and binds it to retail float32 pause-
+baseline loss placing its actor timer deadline ahead. No forced-animation,
+engine or oracle-clock fix follows from these observations.
+A subsequent explicitly corrected private oracle replaces only game-owned pause
+precision in process memory. The same formerly failing natural clock phase has
+zero inactive7/2 frames, with ordinary idle/walk and unchanged epoch/input/files.
+This is corrected-oracle context, not an SDK fix or unmodified-retail measurement.
+The private probe, DLL and extracted fixtures are not shipped in this directory.
+See the research link above for evidence and the separate historical verdict.
+
 
 ---
 Verified by: nothing — this harness produced no converted file. Its value is

@@ -25,6 +25,12 @@ they re-derive it separately on purpose.
 | `export_terrain.py` | Export one world region for the Godot terrain viewer. |
 | `preview_terrain.py` | Composite exported cells into a PPM — validates the pipeline without Godot. |
 | `compare_world_resources.py` | Read-only census and comparison of world trigger/resource archives. |
+| `script_content_census.py` | W0 baseline-hash-bound exact script file/span/content identities across16 campaign/class trees; not semantic equivalence. |
+| `script_opcode_inventory.py` | Record-framing inventory over exact-content representatives; not reachability or runtime frequency. |
+| `script_actor_item_census.py` | Creature/item definitions and tolerant research-decoder operand candidates; production VM joins supersede candidate interpretation. |
+| `class2_life_reference.py` | Authored source-derived class2 life cases with selected machine constants/input identities; not native observations or R0 admission. |
+| `art_skill_reference.py` | Skills20/25 source-equation controls and owned template/art-coefficient joins; saved totals are not unreduced inputs, no native/R0 admission. |
+| `audio_compare.py` | Bounded PCM16 WAV level/timing/spectral measurements; no cropping, resampling, normalization or parity verdict. |
 
 The formats themselves are documented in
 [research/formats/](https://github.com/openheilig/research/tree/main/formats/).
@@ -34,6 +40,32 @@ The formats themselves are documented in
 The `grn_*` tools and `export_terrain.py` guess the install as
 `../../../install` relative to this directory, and take `SACRED_INSTALL` (or
 `--game`) when the guess is wrong.
+
+## Audio comparison
+
+From this directory:
+
+```sh
+python3 -B audio_compare.py reference.wav observed.wav
+python3 -B -m unittest discover -s tests
+```
+
+Uses the already-installed NumPy; do not install it implicitly. Both inputs must
+be completed, uncompressed PCM16 mono/stereo WAVs with identical sample rate,
+channel count and frame count. Maximum4194304 frames per input; larger inputs
+refuse rather than get silently cropped. No recording or native launch occurs.
+
+JSON retains each complete input SHA-256, raw per-channel RMS/peak dBFS, rail
+sample counts, observed-minus-reference level dB, unaligned error RMS,
+FFT-magnitude relative L2 and signed cross-correlation lag/correlation. Positive
+lag means the observed event is later. Timing uses the highest-energy reference
+channel rather than cancelling antiphase stereo. Silence returns unknown
+timing/spectral ratios, not a fabricated perfect match.
+
+Rail samples do not prove clipping. Correlation is a timing estimator, not a
+parity score; polarity can invert while magnitude spectra match. No tolerances
+or automatic alignment are applied. Capture/state/device provenance and actual
+native-output comparisons remain separate W6 requirements.
 
 ---
 Verified by: `parity/` -- each parser is diffed against the GDScript reader in

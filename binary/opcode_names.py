@@ -39,7 +39,29 @@ import sys
 # realpath: the private workspace reaches this repo through an `analysis/tools`
 # symlink, and abspath would leave it in the path and root us inside there.
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-BIN = os.path.join(ROOT, 'donotpublish/install/sacred_orig')
+# The hard-coded `donotpublish/install/sacred_orig` stopped existing when the
+# workspace moved: from this file's root the install is `install/sacred`. Resolve
+# in order so a caller can point at a different copy without editing the tool.
+def _find_binary():
+    explicit = os.environ.get("OPENHEILIG_BIN", "")
+    if explicit:
+        return explicit
+    # Walk up from this file: the workspace root holding `install/sacred` is an
+    # ancestor in every layout this tool has lived in.
+    node = os.path.dirname(os.path.realpath(__file__))
+    for _ in range(6):
+        # sacred_orig FIRST: `install/sacred` is the installed/patched copy and
+        # these table offsets belong to the original retail image.
+        for leaf in ("install/sacred_orig", "donotpublish/install/sacred_orig",
+                     "install/sacred"):
+            candidate = os.path.join(node, leaf)
+            if os.path.isfile(candidate):
+                return candidate
+        node = os.path.dirname(node)
+    return os.path.join(ROOT, 'install/sacred')
+
+
+BIN = _find_binary()
 
 RO_VMA, RO_OFF, RO_SIZE = 0x086d8200, 0x690200, 0x5e9f2
 #           name pointers   opcode numbers   entries

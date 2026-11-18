@@ -11,12 +11,14 @@ All of them operate on a Sacred Gold install you already own. None of them
 contain or redistribute game data.
 
 Public development tools, not a bundled retail runtime or a completed 1:1
-verification system. Portable explicit-input readers coexist with historical
-private-corpus scripts. See the
-[tooling audit](https://github.com/openheilig/engine/blob/main/docs/tooling.md)
-and [0.0.1 contract](https://github.com/openheilig/engine/blob/main/docs/milestone-0.0.1.md)
-for supported entrypoints and proof limits. Capture/patch/profiling drivers can
-launch, terminate or mutate local processes/files; read their headers first.
+verification system. The [source update notes](SOURCE-UPDATE.md) distinguish
+reusable explicit-input tools from private capture infrastructure excluded from
+this update. The engine's [current status](https://github.com/openheilig/engine/blob/main/docs/development-status.md)
+describes the playable source snapshot and its remaining limits.
+
+Historical capture/patch/profiling drivers can launch, terminate or mutate local
+processes/files. Read their headers first; this source update does not
+authorize or qualify their execution.
 
 ## Start here
 

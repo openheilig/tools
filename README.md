@@ -20,6 +20,30 @@ Historical capture/patch/profiling drivers can launch, terminate or mutate local
 processes/files. Read their headers first; this source update does not
 authorize or qualify their execution.
 
+## Role in the port
+
+The engine is a playable early alpha with a tested Seraphim opening loop, not
+a complete game or 1:1 retail replacement. These tools support implementation
+and evidence gathering; passing a component check is not whole-game acceptance.
+
+| Tooling | What a passing result can show | Remaining limit |
+|---|---|---|
+| Explicit-input readers and synthetic tests | Decoding, refusal and ownership behavior for specified inputs | Not campaign/class breadth or a native runtime comparison |
+| Independent decoder/parity gates | Agreement between named decoders on the same owned data | Not complete gameplay, UI, chronology or audio parity |
+| Replay and route harnesses | Recorded state/interaction regression within a declared route | Not an exhaustive campaign playthrough; legacy drivers need separate review |
+| Image/audio comparisons | Reported pixel or signal differences for matched supplied inputs | No automatic proof of visual equivalence, audible playback or correct timing |
+
+Start with the [synthetic test entrypoints](SOURCE-UPDATE.md#local-test-entrypoints)
+and explicit-input readers. The engine's
+[development status](https://github.com/openheilig/engine/blob/main/docs/development-status.md)
+owns component results, playable coverage and performance limits; the
+[research findings](https://github.com/openheilig/research) own provenance.
+Its README distinguishes [unpublished local development](https://github.com/openheilig/engine#unpublished-local-development)
+from the public snapshot.
+
+Full-campaign coverage, platform support and native qualification remain separate
+work. Tool and test counts do not imply an overall completion percentage.
+
 ## Start here
 
 | I want to… | Read |

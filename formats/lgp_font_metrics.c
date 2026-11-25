@@ -1,11 +1,35 @@
-/* Emit a private data-only metrics cache using the owned LGP FreeType ABI.
- * LGP 83BBDAC / 80540D0 / 80547F2: nominal 21 ppem, grid-fitted
- * outline CBox, rounded synthetic weight and default fitted kerning. */
+/* Emit a private font cache using the owned LGP FreeType ABI.
+ * LGP 83BBDAC / 80540D0 / 80547F2 / 8054A98: 21 ppem, fitted metrics,
+ * bitmap emboldening and gray-alpha upload. */
 #include <inttypes.h>
 #include <stdio.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_GLYPH_H
+#include FT_BITMAP_H
+#include <string.h>
+
+static int glyph_alpha(FT_Library library, FT_Face face, FT_UInt glyph,
+        int strength, int top, unsigned width, unsigned rows) {
+    if (FT_Load_Glyph(face, glyph, FT_LOAD_RENDER)) return 0;
+    FT_GlyphSlot slot = face->glyph;
+    FT_Bitmap *bitmap = &slot->bitmap;
+    if (bitmap->width && bitmap->rows && (FT_GlyphSlot_Own_Bitmap(slot)
+        || FT_Bitmap_Embolden(library, bitmap, strength, strength))) return 0;
+    int start = top - slot->bitmap_top;
+    if (start < 0 || (unsigned)start > rows || bitmap->rows > rows - (unsigned)start
+        || bitmap->width > width || (bitmap->width && (bitmap->pixel_mode != FT_PIXEL_MODE_GRAY
+        || bitmap->pitch < (int)bitmap->width))) return 0;
+    unsigned char alpha[64 * 64] = {0};
+    for (unsigned y = 0; y < bitmap->rows; ++y)
+        memcpy(alpha + ((unsigned)start + y) * width, bitmap->buffer + y * bitmap->pitch, bitmap->width);
+    static const char hex[] = "0123456789abcdef";
+    for (unsigned i = 0; i < width * rows; ++i) {
+        putchar(hex[alpha[i] >> 4]);
+        putchar(hex[alpha[i] & 15]);
+    }
+    return !ferror(stdout);
+}
 
 int main(int argc, char **argv) {
     FT_Library library;
@@ -22,16 +46,33 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (FT_New_Face(library, argv[1], 0, &face)
-        || FT_Request_Size(face, &request) || face->num_glyphs > 4096) {
-        fputs("requires an owned LGP TrueType face with at most 4096 glyphs\n", stderr);
+        || FT_Request_Size(face, &request) || face->num_glyphs > 512) {
+        fputs("requires an owned LGP TrueType face with at most 512 glyphs\n", stderr);
         return 1;
     }
     int height = (face->size->metrics.height + 63) >> 6;
-    int strength = (int)(0.008 * height + 0.5);
-    printf("{\"schema\":1,\"height\":%d,\"glyphs\":{", height);
+    float weight = 0.008 * height;
+    int strength = (int)(weight + 0.5f);
+    int top = (FT_MulFix(face->bbox.yMax, face->size->metrics.y_scale) + 63) >> 6;
+    int right_edge = (FT_MulFix(face->bbox.xMax, face->size->metrics.x_scale) + 63) >> 6;
+    int bottom = FT_MulFix(face->bbox.yMin, face->size->metrics.y_scale) >> 6;
+    int left = FT_MulFix(face->bbox.xMin, face->size->metrics.x_scale) >> 6;
+    // Bound the upload independently of the rounded logical glyph advance.
+    int padding = 3 + (int)weight + (weight > (int)weight);
+    int width = right_edge - left + padding, rows = top - bottom + padding;
+    if (width < 3 || width > 64 || rows < 4 || rows > 64 || height < 1 || height > 256) {
+        fputs("font slot dimensions are outside the LGP tooltip format\n", stderr);
+        return 2;
+    }
+    printf("{\"schema\":2,\"height\":%d,\"slot\":[%d,%d],\"glyphs\":{", height, width, rows);
     FT_UInt id;
     const char *delimiter = "";
+    unsigned glyph_count = 0;
     for (FT_ULong c = FT_Get_First_Char(face, &id); id; c = FT_Get_Next_Char(face, c, &id)) {
+        if (c > 0x10ffff || ++glyph_count > 512) {
+            fputs("font character map exceeds the cache format\n", stderr);
+            return 2;
+        }
         FT_Glyph glyph;
         FT_BBox box;
         if (FT_Load_Glyph(face, id, FT_LOAD_DEFAULT) || FT_Get_Glyph(face->glyph, &glyph)) {
@@ -41,10 +82,17 @@ int main(int argc, char **argv) {
         FT_Glyph_Get_CBox(glyph, FT_GLYPH_BBOX_GRIDFIT, &box);
         long right = (box.xMax + 63) >> 6;
         long advance = (face->glyph->advance.x + 63) >> 6;
-        printf("%s\"%lu\":[%ld,%ld]", delimiter, c, right + strength + 2,
+        long ink_width = right + strength + 2;
+        printf("%s\"%lu\":[%ld,%ld,\"", delimiter, c, ink_width,
             (right > advance ? right : advance) + strength);
         delimiter = ",";
         FT_Done_Glyph(glyph);
+        if (ink_width < 2 || ink_width > width
+            || !glyph_alpha(library, face, id, (int)(64.0f * weight), top, width, rows)) {
+            fputs("cannot reproduce raster slot for mapped glyph\n", stderr);
+            return 2;
+        }
+        printf("\"]");
     }
     printf("},\"kerning\":{");
     delimiter = "";

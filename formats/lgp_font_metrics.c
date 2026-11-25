@@ -20,6 +20,9 @@ static int glyph_alpha(FT_Library library, FT_Face face, FT_UInt glyph,
     if (start < 0 || (unsigned)start > rows || bitmap->rows > rows - (unsigned)start
         || bitmap->width > width || (bitmap->width && (bitmap->pixel_mode != FT_PIXEL_MODE_GRAY
         || bitmap->pitch < (int)bitmap->width))) return 0;
+    // GL filters color as well as coverage: bitmap pixels have white RGB,
+    // including zero ink; the surrounding upload slot has black RGB.
+    printf("%u,%d,%u,\"", bitmap->width, start, bitmap->rows);
     unsigned char alpha[64 * 64] = {0};
     for (unsigned y = 0; y < bitmap->rows; ++y)
         memcpy(alpha + ((unsigned)start + y) * width, bitmap->buffer + y * bitmap->pitch, bitmap->width);
@@ -64,7 +67,7 @@ int main(int argc, char **argv) {
         fputs("font slot dimensions are outside the LGP tooltip format\n", stderr);
         return 2;
     }
-    printf("{\"schema\":2,\"height\":%d,\"slot\":[%d,%d],\"glyphs\":{", height, width, rows);
+    printf("{\"schema\":3,\"height\":%d,\"slot\":[%d,%d],\"glyphs\":{", height, width, rows);
     FT_UInt id;
     const char *delimiter = "";
     unsigned glyph_count = 0;
@@ -83,7 +86,7 @@ int main(int argc, char **argv) {
         long right = (box.xMax + 63) >> 6;
         long advance = (face->glyph->advance.x + 63) >> 6;
         long ink_width = right + strength + 2;
-        printf("%s\"%lu\":[%ld,%ld,\"", delimiter, c, ink_width,
+        printf("%s\"%lu\":[%ld,%ld,", delimiter, c, ink_width,
             (right > advance ? right : advance) + strength);
         delimiter = ",";
         FT_Done_Glyph(glyph);

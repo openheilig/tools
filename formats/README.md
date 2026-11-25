@@ -60,10 +60,10 @@ if LD_LIBRARY_PATH="$SACRED_INSTALL/lib/lib1" "$work/lgp_font_metrics" "$face" >
 fi
 ```
 
-The schema-2 cache contains fitted metrics and generated glyph coverage.
-Regenerate older metrics-only caches. Keep all generated data out of source
-and capture uploads. The generator refuses a modern FreeType even if it loads
-the same face.
+The schema-3 cache retains fitted metrics, glyph alpha, and the rectangle
+used to reconstruct RGB padding for filtered edges. Regenerate older caches.
+Keep generated caches private. The generator refuses a modern FreeType even
+if it loads the same face.
 
 ## Audio comparison
 

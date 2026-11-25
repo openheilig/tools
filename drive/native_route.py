@@ -116,6 +116,7 @@ def main():
     environment = {key: value for key, value in os.environ.items() if not key.startswith(("SACRED_", "XSHIM_"))}
     environment.pop("LD_PRELOAD", None)
     environment.pop("SDL_VIDEODRIVER", None)
+    environment.pop("XAUTHORITY", None)
     environment.update(HOME=str(home), TMPDIR=str(private_tmp), LC_ALL="C", TZ="UTC",
         SACRED_ORACLE_HOME=str(home), SACRED_ROUTE_DIR=str(out), SACRED_SHOT_DIR=str(out),
         SACRED_PRELOAD=":".join(str(path) for path in libraries),
@@ -137,7 +138,7 @@ def main():
             display = os.read(display_read, 64).decode("ascii").strip()
             if not display.isdigit():
                 raise ValueError("owned Xvfb returned an invalid display")
-            environment["DISPLAY"] = ":" + display
+            environment.update(DISPLAY=":" + display, XAUTHORITY=str(xauthority))
             process = subprocess.Popen(command, env=environment, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             try:
                 process.wait(timeout=args.duration)

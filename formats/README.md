@@ -31,6 +31,7 @@ they re-derive it separately on purpose.
 | `class2_life_reference.py` | Authored source-derived class2 life cases with selected machine constants/input identities; not native observations or R0 admission. |
 | `art_skill_reference.py` | Skills20/25 source-equation controls and owned template/art-coefficient joins; saved totals are not unreduced inputs, no native/R0 admission. |
 | `audio_compare.py` | Bounded PCM16 WAV level/timing/spectral measurements; no cropping, resampling, normalization or parity verdict. |
+| `lgp_font_metrics.c` | Generate a private layout cache for the owned LGP AntiquaSSK face using its FreeType 2.3.6 library. |
 
 The formats themselves are documented in
 [research/formats/](https://github.com/openheilig/research/tree/main/formats/).
@@ -40,6 +41,28 @@ The formats themselves are documented in
 The `grn_*` tools and `export_terrain.py` guess the install as
 `../../../install` relative to this directory, and take `SACRED_INSTALL` (or
 `--game`) when the guess is wrong.
+
+## LGP dialogue metrics
+
+Build on Linux i386 or with a 32-bit compiler and FreeType development files.
+Use only a trusted owned installation: the generator executes its bundled
+FreeType library. The engine reads only the resulting bounded JSON.
+
+```sh
+work=$(mktemp -d)
+face="$SACRED_INSTALL/font/antqs__.ttf"
+cc -m32 -O2 $(pkg-config --cflags freetype2) lgp_font_metrics.c -o "$work/lgp_font_metrics" -lfreetype
+cache="${XDG_DATA_HOME:-$HOME/.local/share}/godot/app_userdata/OpenHeilig/retail-font-metrics"
+key=$(sha256sum "$face" | cut -d ' ' -f1)
+if LD_LIBRARY_PATH="$SACRED_INSTALL/lib/lib1" "$work/lgp_font_metrics" "$face" > "$work/metrics.json"; then
+    mkdir -p "$cache"
+    mv "$work/metrics.json" "$cache/$key.json"
+fi
+```
+
+The cache contains fit/kerning metrics, not rendered glyphs. Keep it out of
+source and capture uploads. A current system FreeType is not equivalent and
+is refused, even when it loads the same face.
 
 ## Audio comparison
 

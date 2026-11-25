@@ -50,6 +50,14 @@ python3 drive/native_route.py \
   --shots 24000,56000,68000 --duration 72
 ```
 
+Add `--frame-clock` to retain `frame-clock.tsv` beside the private capture.
+Each row records presented frame, elapsed wall milliseconds, native update
+counter, native millisecond stamp and interval, and completed/queued/drained
+input counts. `run.json` binds its digest and joins the sampled frames to
+their checkpoint receipts. Counter resets, unobserved updates, and missing
+presented frames are recorded separately. The observer does not invoke or
+override the native clock; this is not a replacement for a frozen run.
+
 The observed bounded reference uses declared routes, not historical Skip Tutorial:
 
 ```sh

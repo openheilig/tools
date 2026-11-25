@@ -739,6 +739,7 @@ static long fps_prev_t;
 void SDL_GL_SwapBuffers(void) {
     static swapfn real_swap;
     static void (*route_snapshot)(long, long, unsigned long, unsigned long, unsigned long, unsigned long);
+    static void (*route_clock)(long, unsigned long, unsigned long, unsigned long, unsigned long);
     static int route_resolved;
     if (!route_resolved) {
         route_snapshot = dlsym(RTLD_DEFAULT, "sacred_route_snapshot");
@@ -748,12 +749,21 @@ void SDL_GL_SwapBuffers(void) {
             fprintf(stderr, "[autopilot] native route observer requested but unavailable\n");
             _exit(2);
         }
+        const char *clock_requested = getenv("SACRED_ROUTE_CLOCK");
+        if (clock_requested && *clock_requested) {
+            route_clock = dlsym(RTLD_DEFAULT, "sacred_route_clock");
+            if (!route_clock) {
+                fprintf(stderr, "[autopilot] native frame clock observer requested but unavailable\n");
+                _exit(2);
+            }
+        }
     }
     static int inited;
     if (!inited) { inited = 1; shots_init(); dumps_init(); selftest_init(); watch_init(); }   /* lazy: avoids a fwd decl in init() */
     if (!real_swap) real_swap = (swapfn)dlsym(RTLD_NEXT, "SDL_GL_SwapBuffers");
     frames++;
     long t = now_ms() - t0_ms;
+    if (route_clock) route_clock(t, frames, completed_steps, queued_events, delivered_events);
     for (int i = 0; i < nshot; i++)
         if (!shot_done[i] && t >= shot_at[i]) {
             shot_done[i] = 1;

@@ -31,7 +31,7 @@ they re-derive it separately on purpose.
 | `class2_life_reference.py` | Authored source-derived class2 life cases with selected machine constants/input identities; not native observations or R0 admission. |
 | `art_skill_reference.py` | Skills20/25 source-equation controls and owned template/art-coefficient joins; saved totals are not unreduced inputs, no native/R0 admission. |
 | `audio_compare.py` | Bounded PCM16 WAV level/timing/spectral measurements; no cropping, resampling, normalization or parity verdict. |
-| `lgp_font_metrics.c` | Generate a private layout cache for the owned LGP AntiquaSSK face using its FreeType 2.3.6 library. |
+| `lgp_font_metrics.c` | Generate a private layout and glyph-alpha cache from the owned LGP AntiquaSSK face and its FreeType 2.3.6 library. |
 
 The formats themselves are documented in
 [research/formats/](https://github.com/openheilig/research/tree/main/formats/).
@@ -42,7 +42,7 @@ The `grn_*` tools and `export_terrain.py` guess the install as
 `../../../install` relative to this directory, and take `SACRED_INSTALL` (or
 `--game`) when the guess is wrong.
 
-## LGP dialogue metrics
+## LGP dialogue metrics and glyphs
 
 Build on Linux i386 or with a 32-bit compiler and FreeType development files.
 Use only a trusted owned installation: the generator executes its bundled
@@ -60,9 +60,10 @@ if LD_LIBRARY_PATH="$SACRED_INSTALL/lib/lib1" "$work/lgp_font_metrics" "$face" >
 fi
 ```
 
-The cache contains fit/kerning metrics, not rendered glyphs. Keep it out of
-source and capture uploads. A current system FreeType is not equivalent and
-is refused, even when it loads the same face.
+The schema-2 cache contains fitted metrics and generated glyph coverage.
+Regenerate older metrics-only caches. Keep all generated data out of source
+and capture uploads. The generator refuses a modern FreeType even if it loads
+the same face.
 
 ## Audio comparison
 

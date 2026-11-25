@@ -339,7 +339,40 @@ static int creature_at(const struct vector *objects, struct sample_refs *sample,
     if (u32(raw,16)!=u32(header,16)) { sample->issues|=IDENTITY_ISSUE; return 0; }
     return 1;
 }
+static FILE *frame_clock;
+
+/* 83D012E owns the clock object; 83D0214 updates these four fields together.
+ * This samples without invoking the getter or changing the clock. One sample
+ * per swap, with tick gaps left visible rather than interpolated.
+ */
+void sacred_route_clock(long actual_ms, unsigned long frame, unsigned long completed_steps,
+                        unsigned long queued_events, unsigned long delivered_events) {
+    uint32_t clock = 0;
+    unsigned char raw[36];
+    if (!read_exact(0x094bdf78, &clock, sizeof(clock)) ||
+        !read_exact(clock ? clock + 16 : 0, raw, sizeof(raw))) return;
+    int64_t stamp, frequency, interval;
+    memcpy(&stamp, raw, sizeof(stamp));
+    memcpy(&frequency, raw + 16, sizeof(frequency));
+    memcpy(&interval, raw + 24, sizeof(interval));
+    if (stamp <= 0 || frequency != 1000) return;
+    if (!frame_clock) {
+        frame_clock = fopen(getenv("SACRED_ROUTE_CLOCK"), "wx");
+        if (!frame_clock) {
+            fprintf(stderr, "[native-route] exclusive frame clock open failed\n");
+            _exit(2);
+        }
+    }
+    fprintf(frame_clock, "%lu\t%ld\t%u\t%lld\t%lld\t%lu\t%lu\t%lu\n",
+            frame, actual_ms, u32(raw, 32), (long long)stamp, (long long)interval,
+            completed_steps, queued_events, delivered_events);
+}
+
 void sacred_route_snapshot(long wanted_ms, long actual_ms, unsigned long frame, unsigned long completed_steps, unsigned long queued_events, unsigned long delivered_events) {
+    if (frame_clock && fflush(frame_clock) != 0) {
+        fprintf(stderr, "[native-route] frame clock flush failed\n");
+        _exit(2);
+    }
     const char *dir = getenv("SACRED_ROUTE_DIR");
     if (!dir || !*dir) return;
     char path[PATH_MAX];

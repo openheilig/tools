@@ -63,6 +63,49 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def frame_clock_summary(path, receipts):
+    first, last = min(receipts), max(receipts)
+    previous = None
+    frame_gaps = tick_gaps = resets = count = 0
+    matched = set()
+    with path.open(encoding="ascii") as stream:
+        for line in stream:
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) != 8 or any(not value.isdecimal() for value in fields):
+                raise ValueError("malformed native frame clock row")
+            frame, at, tick, stamp, elapsed, completed, queued, drained = map(int, fields)
+            if not frame or not stamp or drained > queued or tick >= 2**32:
+                raise ValueError("invalid native frame clock operands")
+            if frame < first or frame > last:
+                continue
+            count += 1
+            if previous is not None:
+                old_frame, old_at, old_tick, old_stamp, old_counts = previous
+                if frame <= old_frame or at < old_at or stamp < old_stamp \
+                        or any(a < b for a, b in zip((completed, queued, drained), old_counts)):
+                    raise ValueError("native frame clock or input receipts moved backward")
+                frame_gaps += frame - old_frame - 1
+                if tick < old_tick:
+                    resets += 1
+                elif tick == old_tick and stamp != old_stamp:
+                    raise ValueError("unchanged native update counter emitted a new timestamp")
+                elif tick == old_tick + 1 and stamp - old_stamp != elapsed:
+                    raise ValueError("native frame clock interval disagrees with consecutive timestamps")
+                elif tick > old_tick + 1:
+                    tick_gaps += tick - old_tick - 1
+            previous = frame, at, tick, stamp, (completed, queued, drained)
+            if frame in receipts:
+                if receipts[frame] != (at, completed, queued, drained):
+                    raise ValueError("native frame clock does not join its checkpoint input receipt")
+                matched.add(frame)
+    if matched != receipts.keys():
+        raise ValueError("native frame clock is missing a checkpoint")
+    return {"file": path.name, "sha256": sha256(path), "first_frame": first,
+            "last_frame": last, "rows": count, "missing_presented_frames": frame_gaps,
+            "unobserved_updates": tick_gaps, "counter_resets": resets}
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install", type=Path, required=True)
@@ -72,6 +115,7 @@ def main():
     parser.add_argument("--shots", required=True, help="strictly increasing milliseconds from process start")
     parser.add_argument("--duration", type=float, required=True, help="owned process deadline, seconds")
     parser.add_argument("--profile-source", type=Path, help="clone a previous private home/.lgp/sacred profile for restart/load")
+    parser.add_argument("--frame-clock", action="store_true", help="retain guarded native clock samples at each presented frame")
     args = parser.parse_args()
     install, preloads, out = (path.resolve() for path in (args.install, args.preload_dir, args.output))
     if out.exists() or out.is_relative_to(install) or out.is_relative_to(TOOLS_ROOT):
@@ -121,6 +165,8 @@ def main():
         SACRED_PRELOAD=":".join(str(path) for path in libraries),
         SACRED_AUTO="; ".join(f"{step['ms']} {step['action']}" + "".join(f" {arg}" for arg in step["args"]) for step in steps),
         SACRED_SHOT=",".join(str(ms) for ms in shots), SACRED_INPUT_LOG=str(out / "input.tsv"))
+    if args.frame_clock:
+        environment["SACRED_ROUTE_CLOCK"] = str(out / "frame-clock.tsv")
     command = [str(launcher), "--windowed", "--nodialog"]
     start = time.monotonic()
     terminated = False
@@ -182,6 +228,7 @@ def main():
         if len(delivered) != len(steps) or any(int(at) < step["ms"] or action != step["action"] for (at, action), step in zip(delivered, steps)):
             raise ValueError("native input dispatch is missing, reordered or early")
         previous_frame = -1
+        clock_receipts = {}
         for ms in shots:
             state_path, ppm = out / f"state-{ms}.json", out / f"sacred-{ms}.ppm"
             state = json.loads(state_path.read_text())
@@ -202,6 +249,9 @@ def main():
             if not required <= counts["completed_steps"] <= due or counts["queued_events"] != counts["delivered_events"]:
                 raise ValueError(f"native checkpoint {ms} contains lost or undrained input")
             previous_frame = state["frame"]
+            if args.frame_clock:
+                clock_receipts[previous_frame] = (state["actual_ms"], counts["completed_steps"],
+                                                 counts["queued_events"], counts["delivered_events"])
             with Image.open(ppm) as image:
                 image.load()
                 if image.size != (1024, 768) or image.mode != "RGB":
@@ -210,6 +260,8 @@ def main():
                 image.save(png)
             report["captures"].append({"shot_ms": ms, "actual_ms": state["actual_ms"], "frame": state["frame"],
                 "image": png.name, "image_sha256": sha256(png), "state": state_path.name, "state_sha256": sha256(state_path)})
+        if args.frame_clock:
+            report["frame_clock"] = frame_clock_summary(out / "frame-clock.tsv", clock_receipts)
         report["settings_sha256"] = sha256(out / "settings.cfg")
         report["complete"] = True
     except (OSError, ValueError, KeyError, TypeError) as error:

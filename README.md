@@ -3,9 +3,7 @@
 **Purpose:** The programs this project runs against a Sacred Gold install:
 parsers, binary-analysis helpers, parity gates, harnesses and shims.
 
-The analysis and extraction tools written for this project: format parsers,
-binary-analysis helpers, parity harnesses, and `LD_PRELOAD` shims for driving
-the retail game.
+The project uses the `LD_PRELOAD` shims to drive the retail game.
 
 All of them operate on a Sacred Gold install you already own. None of them
 contain or redistribute game data.
@@ -60,11 +58,10 @@ Nothing here forms a verdict on its own. What the tools *found* is written up
 in [research](https://github.com/openheilig/research); the rule that decides when a finding counts is
 [research/method/discipline.md](https://github.com/openheilig/research/blob/main/method/discipline.md).
 
-Every directory README opens with a **Status** and a **Purpose** line and ends
-with the gate that keeps it honest — the same shape the research repo uses,
-described in [research/README.md](https://github.com/openheilig/research). A tools README says
-what its programs do and how to run them; the *investigation* a tool was built
-for belongs in research, not here.
+Each directory README opens with **Status** and **Purpose** and ends with how
+the tools are verified. This follows the format described in
+[research/README.md](https://github.com/openheilig/research). The tools READMEs
+describe what to run; the investigations belong in research.
 
 ## Layout
 

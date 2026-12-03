@@ -32,8 +32,8 @@ its handlers.
 Three of these are deliberately redundant: `opcodes.py` names an opcode from
 the handler it dispatches to, `opsem.py` from what the shipped scripts do with
 it, and `opcode_names.py` from what the compiler that emitted them called
-them. Agreement between them is the evidence; a disagreement is a finding —
-and one has already paid off, `opcode_names.py` refuting `opcodes.py`'s
+Agreement between the three is evidence; disagreement is a finding. For
+example, `opcode_names.py` refuted `opcodes.py`'s
 `atmo_rg` on opcodes 67, 75 and 76 (they are `SetVar`, `IncVar`, `DecVar`;
 `atmo_rg` is a frequent operand, which is the failure mode of naming a thing
 after its payload).
@@ -53,8 +53,8 @@ which one it came from.
 | `lgp-2010/sacred-1.0.02-final` | `952920ab` | the Ghidra project `sacred-re` |
 
 `sacred_orig`'s `.rodata` sits exactly **`0x6ca0` higher** than the other two,
-so a `.rodata` address transplanted between them lands on plausible-looking
-data and fails silently -- `0x086f4298` is the opcode jump table in
+so a `.rodata` address copied between builds can land on plausible-looking data
+and fail silently. For example, `0x086f4298` is the opcode jump table in
 `sacred_orig` and 88 sane-looking entries of nothing in the other two.
 `.text` is **not** a uniform shift, so there is no mechanical translation at
 all: the same handler is `0x0826de28` in `sacred_orig` and `0x0826cf35` in

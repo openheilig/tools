@@ -4,10 +4,8 @@
 **Purpose:** Interpose on the retail process through its dynamic imports, with no
 recompilation and no instrumentation a 2005 binary would not survive.
 
-32-bit shims loaded into the retail `sacred` process. The binary is stripped
-and closed, but every mechanism these touch is a *dynamic import*, so plain
-symbol interposition sees all of it — no recompilation, no instrumentation
-that a 2005 binary would not survive.
+These 32-bit shims load into the retail `sacred` process. The binary is
+stripped and closed, but the shims use symbol interposition on dynamic imports.
 
 | Source | What |
 |---|---|

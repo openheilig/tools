@@ -4,10 +4,6 @@
 **Purpose:** Play the retail game from a script and capture what it drew, so runs can be
 compared against each other rather than against memory.
 
-A measurement is only worth something if it can be repeated. These drive the
-retail game from a script and capture what it drew, so a run can be compared
-against another run instead of against somebody's memory of it.
-
 The input itself comes from `autopilot.so` in [../shim/](../shim/); these are
 the front-ends that aim it. Since 2026-08-16 the **port** takes the same
 scripts, through `godot-port/drive.gd` — so one step list drives both engines
@@ -156,9 +152,9 @@ handed to `png_delta.py`.
 
 **Two clocks, one origin each.** The port's `t=0` is the first *settled*
 frame. Retail's `t=0` is process start. `DRIVE_RETAIL_OFFSET` (default 8000)
-shifts every retail timestamp for that reason. What the two columns share is
-*the script and the elapsed time*, not the game state, so a delta here is a
-look, not a verdict. The verdicts live in [../parity/](../parity/).
+shifts every retail timestamp for that reason. The two columns share the script
+and elapsed time, but the game state can differ. Use [../parity/](../parity/)
+for verdicts.
 
 ⚠️ **At the default offset retail is still on the main menu, so the delta is
 ~100% and means nothing.** `menu.sh` is the way past that: it writes the

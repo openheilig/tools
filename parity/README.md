@@ -6,8 +6,7 @@ they do not.
 
 The project's rule is that a format is understood only when two independently
 written decoders agree, and that a port behaves correctly only when its output
-matches retail pixel for pixel. Nothing here forms an opinion; each tool
-returns a verdict that a human did not choose.
+matches retail pixel for pixel. Each tool reports the result of its comparison.
 
 | Tool | Gate |
 |---|---|

@@ -4,13 +4,11 @@
 **Purpose:** One parser per retail file format: read the bytes, print what was found,
 write nothing into the install.
 
-One tool per file format Sacred ships. Each reads bytes and prints what it
-found; none of them writes into the install, and none carries game data.
+The parsers contain no game data.
 
-Every parser here was written from direct byte reads, not from another
-implementation — that independence is what makes the [parity](../parity/)
-gates mean anything. Where two tools in this directory decode the same rule,
-they re-derive it separately on purpose.
+Every parser here was written from direct byte reads, independently of other
+implementations. Where two tools in this directory decode the same rule,
+they re-derive it separately for [parity](../parity/) checks.
 
 | Tool | What |
 |---|---|

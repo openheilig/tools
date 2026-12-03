@@ -79,11 +79,11 @@ which it serves fine), a stored doc url fetched directly returns **HTTP 418**,
 and the Wayback CDX index holds **zero** snapshots of `vk.com/page-<gid>*` or
 `vk.com/docs-<gid>*` for any of the five groups.
 
-**A VK ID user key does not fix it, and this was tested rather than assumed.**
-A real user token was obtained through `auth.py` on 2026-08-25 (VK ID, OAuth 2.1
-+ PKCE, app registered as a website with a `https://` redirect). It is a genuine
-user token — `users.get` returns Durov, `wall.get` on the operator's own wall
-returns their 156 posts. But `pages.*`, `docs.*`, `groups.*` and `account.*` all
+**A VK ID user key does not grant access to wiki pages or files.**
+The 2026-08-25 test used a user token obtained through `auth.py` (VK ID, OAuth 2.1
++ PKCE, app registered as a website with a `https://` redirect). With that token,
+`users.get` returns Durov and `wall.get` on the operator's own wall returns their
+156 posts. But `pages.*`, `docs.*`, `groups.*` and `account.*` all
 answer **`error 1051, method is unavailable with current profile type`**, and
 they answer it even for the operator's OWN documents and OWN group list. So 1051
 is not a permissions-on-that-group problem; that whole family of methods is

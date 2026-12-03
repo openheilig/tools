@@ -60,9 +60,9 @@ analysis/tools/binary/ghidra/run.sh sacred_orig ImportNames.java /tmp/vm.tsv
 
 `CheckNames` on `sacred_orig` reports 2186 of 2189 addresses landing exactly on
 function entries Ghidra found by itself, from `.eh_frame` and flow. The vtable
-walk and the disassembler agree without having consulted each other, which is
-the only reason the import is trustworthy. The same TSV scores 29 of 2413
-against the wrong binary — that is the check working.
+walk and the disassembler arrived at those entries independently, which is
+why the import is trustworthy. The same TSV scores 29 of 2413 against the
+wrong binary.
 
 `vmeth.py` is deliberately conservative: it drops any address more than one
 class claims, so it emits fewer rows than `analysis/rtti/lgp_linux_vmethods.tsv`

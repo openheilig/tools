@@ -4,10 +4,8 @@
 **Purpose:** Answer what static tools cannot: whether a mechanism is used, what the engine
 really reads, and what it does when a read comes up short.
 
-What the static tools cannot answer: whether a mechanism is *used*, what the
-engine actually reads, and what it does when a read comes up short. These
-attach to the running retail game — or, in `altest.c`'s case, to the machine
-the game has to run on.
+These tools attach to the running retail game. The exception is `altest.c`,
+which checks the machine the game runs on.
 
 | Tool | What |
 |---|---|

@@ -1,5 +1,6 @@
 /* Native-route observer for the owned LGP 1.0.02 oracle.
- * Read-only game-state samples at autopilot's presented-frame capture point.
+ * Read-only game-state samples at autopilot's presented-frame capture point;
+ * an explicit opt-in may install the private game-owned clock correction.
  * Fixed globals/layouts: research describes the owning manager/table joins;
  * no native getters are invoked (several allocate or repair references).
  * SACRED_ORACLE_HOME isolates passwd-based LGP userdata, not game rules.
@@ -18,6 +19,7 @@
 #include <sys/uio.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include "native_trace_stdio.h"
 
 struct passwd *getpwuid(uid_t uid) {
     static struct passwd *(*real_getpwuid)(uid_t);
@@ -48,9 +50,10 @@ static int vector_at(uintptr_t address, struct vector *v, uint32_t stride, uint3
     return read_exact(address, v, sizeof(*v)) && v->begin && v->begin <= v->end && v->end <= v->capacity &&
         (v->end - v->begin) % stride == 0 && (v->end - v->begin) / stride <= limit;
 }
+static int retained_address_ended(uint32_t address,int returned_only);
 static int actor_at(const struct vector *v, uint32_t ref, uint32_t *address, unsigned char *raw, size_t length) {
     if (!ref || ref >= (v->end - v->begin) / 4 || !read_exact(v->begin + ref * 4, address, 4) || !*address) return 0;
-    return read_exact(*address, raw, length) && u32(raw, 12) == ref;
+    return !retained_address_ended(*address,0)&&read_exact(*address, raw, length) && u32(raw, 12) == ref;
 }
 static float world_to_cell;
 static void position_json(FILE *f, const unsigned char *raw) {
@@ -64,13 +67,54 @@ static void position_json(FILE *f, const unsigned char *raw) {
 }
 static void actor_json(FILE *f, uint32_t address, const unsigned char *raw) {
     uint32_t flags=u32(raw,20),relation=u32(raw,44);
-    fprintf(f,"{\"address\":%u,\"ref\":%u,\"type\":%u,\"flags\":%u,\"position\":",address,u32(raw,12),u32(raw,16),flags);
+    fprintf(f,"{\"address\":%u,\"ref\":%u,\"type\":%u,\"generation_byte56\":%u,\"flags\":%u,\"position\":",address,u32(raw,12),u32(raw,16),raw[56],flags);
     position_json(f,raw);
     fprintf(f,",\"owner_ref\":%u,\"support_ref\":%u,\"motion\":%u,\"active\":[%u,%u,%u],\"dialogue_index\":%u,\"native_state\":{\"state252\":%u,\"substate254\":%u,\"state336\":%u,\"substate338\":%u},\"worn_refs\":[",
         flags&0x400?relation:0,flags&0x400?0:relation,u32(raw,100),u32(raw,72),u32(raw,76),u32(raw,80),u32(raw,581),u16(raw,252),u16(raw,254),u16(raw,336),u16(raw,338));
     /* 0x081a98be / 0x081aa9da: 19 refs; hands 12/13, linked creature 18. */
     for (uint32_t slot=0;slot<19;slot++) fprintf(f,"%s%u",slot?",":"",u32(raw,420+slot*4));
+    fprintf(f,"]");
+    /* TALK payload/ownership: primary82EE0E8 copies256..284 to340..368;
+     * secondary82EF858 owns counter380, UI/task payload and flags512.
+     * Keep raw words: movement reuses several offsets with other meanings.
+     * All fields are inside the same guarded/revalidated1236-byte snapshot.
+     */
+    fprintf(f,",\"native_task\":{\"words256\":[");
+    for (uint32_t index=0;index<8;index++)
+        fprintf(f,"%s%u",index?",":"",u32(raw,256+index*4));
+    fprintf(f,"],\"words340\":[");
+    for (uint32_t index=0;index<8;index++)
+        fprintf(f,"%s%u",index?",":"",u32(raw,340+index*4));
+    fprintf(f,"],\"counter380\":%u,\"flags512\":%u,\"linked492\":%u,\"controller57\":%u,\"dependency148\":%u}",
+        u32(raw,380),u32(raw,512),u32(raw,492),raw[57],u16(raw,148));
+    /* Game-owned control wrappers82D81DE/82D8116; no SDK getter or queue walk.
+     * Preserve deadline/rate bit patterns, including nonfinite/unset words,
+     * rather than emit invalid JSON floats or synthesize a usable clock.
+     */
+    fprintf(f,",\"native_control\":{\"model_sequence\":[%u,%u],\"pending565\":[%u,%u,%u],\"selector577\":%u,"
+        "\"deadline557_words\":[%u,%u],\"rate713_bits\":%u,\"flags176\":%u,\"queue532_words\":[",
+        u32(raw,64),u32(raw,68),u32(raw,565),u32(raw,569),u32(raw,573),u32(raw,577),
+        u32(raw,557),u32(raw,561),u32(raw,713),u32(raw,176));
+    for (uint32_t index=0;index<6;index++)
+        fprintf(f,"%s%u",index?",":"",u32(raw,532+index*4));
     fprintf(f,"]}");
+    /* Ordinary event4 request, action1 endpoint, and physical path/rate are
+     * distinct owners (LGP08233C34/08244E3C/082D9286). Observe only; no getters.
+     * All actor_json callers supply the guarded 1236-byte creature span.
+     */
+    fprintf(f,",\"movement\":{\"requested\":[%d,%d,%u],\"action_target\":[%d,%d,%u],"
+        "\"physical_mode\":%u,\"percentage\":%d,\"rate\":%u,\"path_index\":%u,\"path_count\":%u,\"path\":[",
+        (int32_t)u32(raw,260),(int32_t)u32(raw,264),u32(raw,268),
+        (int32_t)u32(raw,344),(int32_t)u32(raw,348),u32(raw,352),
+        raw[504],(int16_t)u16(raw,1000),u32(raw,885),u32(raw,877),u32(raw,881));
+    uint32_t path_count=u32(raw,881);
+    if (path_count<=15)
+        for (uint32_t index=0;index<path_count;index++)
+            fprintf(f,"%s[%d,%d]",index?",":"",(int32_t)u32(raw,749+index*8),(int32_t)u32(raw,753+index*8));
+    fprintf(f,"],\"path_qualified\":%s,\"distance_q16\":%u,\"axis_q10\":[%d,%d],"
+        "\"previous_cell\":[%d,%d],\"older_cell\":[%d,%d]}}",
+        path_count<=15?"true":"false",u32(raw,889),(int32_t)u32(raw,893),(int32_t)u32(raw,897),
+        (int32_t)u32(raw,380),(int32_t)u32(raw,384),(int32_t)u32(raw,388),(int32_t)u32(raw,392));
 }
 static void stats_json(FILE *f, const unsigned char *raw) {
     /* 0x081f118a eases cached toward live; 0x081fac30 stores live.
@@ -104,14 +148,35 @@ struct inventory_capture {
     uint32_t carried_count;
     int available;
 };
+struct retirement_proof {
+    uint32_t manager,ref,address,type,generation_byte56;
+    unsigned long lookup_call_id,lookup_enter_serial,d0_call_id,d0_enter_serial;
+    unsigned long d0_return_serial,lookup_return_serial,frame;
+    uint32_t lookup_source_pc,d0_source_pc,lookup_return_pc,d0_return_pc;
+    uint32_t lookup_caller_pc,d0_caller_pc,slot_address,slot_value;
+};
 struct retained_actor {
     struct identity identity;
     long first_seen_ms;
     unsigned long first_seen_frame;
+    uint32_t manager,generation;
+    unsigned retirement_stage,retirement_invalid,deleting_seen,deleted_seen;
+    struct retirement_proof retirement;
+    struct vector retirement_vector;
+    uint32_t lookup_stack,d0_stack;
+    unsigned long lookup_parent;
 };
 static struct retained_actor retained_tot1[TOT1_CAP];
 static uint32_t retained_tot1_count;
 static int retained_tot1_overflow;
+static unsigned retained_deleting_count;
+static int retained_address_ended(uint32_t address,int returned_only) {
+    if(!retained_deleting_count)return 0;
+    for(uint32_t i=0;i<retained_tot1_count;i++)
+        if(retained_tot1[i].identity.address==address&&
+           (returned_only?retained_tot1[i].deleted_seen:retained_tot1[i].deleting_seen))return 1;
+    return 0;
+}
 
 static int remember_ref(struct sample_refs *sample, uint32_t ref, uint32_t address, uint32_t type) {
     if (sample->count==FOLLOWED_REF_CAP) { sample->issues|=CAP_ISSUE; return 0; }
@@ -222,6 +287,66 @@ static void bytes_json(FILE *f, const unsigned char *raw, size_t length) {
     for (size_t index=0;index<length;index++) { fputc(hex[raw[index]>>4],f); fputc(hex[raw[index]&15],f); }
     fputc('"',f);
 }
+static int provenance_hex(const char *value,size_t length) {
+    if(!value||strlen(value)!=length)return 0;
+    for(size_t i=0;i<length;i++)if(!((value[i]>='0'&&value[i]<='9')||(value[i]>='a'&&value[i]<='f')))return 0;
+    return 1;
+}
+#include "oracle_clock_precision.c"
+#include "native_talk_trace.c"
+#include "native_sample_trace.c"
+#include "native_navigation_trace.c"
+#include "native_gameplay_trace.c"
+#include "native_balance_trace.c"
+#include "native_font_trace.c"
+#include "native_cursor_trace.c"
+#include "native_bootstrap_trace.c"
+/* Read-only normalization of exact installed authored detours. Validate every
+ * full live patch AND the caller's copied overlap before changing any output.
+ * Descriptor tables, not guard-range/address exceptions, define ownership. */
+static int route_original_span(uintptr_t address,unsigned char *bytes,size_t count,
+        uintptr_t site,unsigned length,const unsigned char *signature,
+        const unsigned char *patch,int apply) {
+    if(site>=address+count||site+length<=address)return 1;
+    uintptr_t first=site>address?site:address;
+    uintptr_t end=site+length<address+count?site+length:address+count;
+    size_t n=end-first;
+    if(!apply){
+        unsigned char current[13];
+        return length<=sizeof(current)&&read_exact(site,current,length)&&
+            !memcmp(current,patch,length)&&!memcmp(bytes+(first-address),patch+(first-site),n);
+    }
+    memcpy(bytes+(first-address),signature+(first-site),n);return 1;
+}
+__attribute__((visibility("default"))) int sacred_route_original_code(uintptr_t address,unsigned char *bytes,size_t count) {
+    if(!count)return 1;
+    if(!address||!bytes||count>UINTPTR_MAX-address)return 0;
+    for(int apply=0;apply<2;apply++){
+        if(font_installed)for(unsigned i=0;i<sizeof(font_sites)/sizeof(font_sites[0]);i++){
+            const struct font_site *s=&font_sites[i];
+            if(!route_original_span(address,bytes,count,s->address,s->length,s->signature,font_patches[i],apply))return 0;
+        }
+        if(cursor_installed)for(unsigned i=0;i<sizeof(cursor_sites)/sizeof(cursor_sites[0]);i++){
+            const struct cursor_site *s=&cursor_sites[i];
+            if(!route_original_span(address,bytes,count,s->address,s->length,s->signature,cursor_patches[i],apply))return 0;
+        }
+        if(gameplay_installed)for(unsigned i=0;i<sizeof(gameplay_sites)/sizeof(gameplay_sites[0]);i++){
+            const struct gameplay_site *s=&gameplay_sites[i];
+            if(s->address>=address+count||s->address+s->length<=address)continue;
+            unsigned char patch[10];correction_jump(s->address,s->hook,patch);
+            memset(patch+5,0x90,s->length-5);
+            if(!route_original_span(address,bytes,count,s->address,s->length,s->signature,patch,apply))return 0;
+        }
+        if(navigation_installed)for(unsigned i=0;i<NAV_SITE_COUNT;i++){
+            uintptr_t site=navigation_sites[i];unsigned length=navigation_lengths[i];
+            if(site>=address+count||site+length<=address)continue;
+            unsigned char patch[6];correction_jump(site,navigation_hooks[i],patch);
+            memset(patch+5,0x90,length-5);
+            if(!route_original_span(address,bytes,count,site,length,navigation_signatures[i],patch,apply))return 0;
+        }
+    }
+    return 1;
+}
 static int modifiers_json(FILE *f, uint32_t address, const unsigned char *raw, struct sample_refs *sample) {
     /* 0x0834f94e initializes the vector at +256; 0x08350bac indexes
      * 130-byte rows from begin+256/end+260. 0x086928c4 initializes all
@@ -327,6 +452,38 @@ static int item_census_json(FILE *f, const struct vector *objects, struct sample
     return valid && scanned+1==slots;
 }
 
+static int retained_retirement_at(const struct retained_actor *r,uint32_t manager,
+                                  const struct vector *objects,unsigned long frame,
+                                  uint32_t *slot,uint32_t *value) {
+    const struct retirement_proof *p=&r->retirement;
+    if(r->retirement_stage!=4||r->retirement_invalid||!r->deleting_seen||
+       !gameplay_requested||sacred_route_capture_phase_ready()<0||
+       manager!=r->manager||p->manager!=manager||p->ref!=r->identity.ref||
+       p->address!=r->identity.address||p->type!=r->identity.type||
+       p->generation_byte56!=r->generation||p->generation_byte56>255||
+       !p->lookup_call_id||p->lookup_call_id!=p->lookup_enter_serial||
+       p->lookup_enter_serial>=p->d0_enter_serial||p->d0_call_id!=p->d0_enter_serial||
+       p->d0_enter_serial>=p->d0_return_serial||p->d0_return_serial>=p->lookup_return_serial||
+       p->lookup_return_serial>gameplay_serial||!p->frame||p->frame>frame||
+       p->lookup_source_pc!=0x08112776u||p->d0_source_pc!=0x0816c05cu||
+       p->lookup_return_pc!=0x081127b1u||p->d0_return_pc!=0x0816c0edu||
+       !p->lookup_caller_pc||p->d0_caller_pc!=0x081127aeu||p->slot_value||
+       !p->ref||p->ref>=(objects->end-objects->begin)/4)return 0;
+    *slot=objects->begin+p->ref*4;
+    return *slot==p->slot_address&&read_exact(*slot,value,4)&&!*value;
+}
+static void retained_retirement_json(FILE *f,const struct retirement_proof *p) {
+    fprintf(f,"{\"manager\":%u,\"ref\":%u,\"address\":%u,\"type\":%u,\"generation_byte56\":%u,"
+        "\"lookup_call_id\":%lu,\"lookup_enter_serial\":%lu,\"d0_call_id\":%lu,\"d0_enter_serial\":%lu,"
+        "\"d0_return_serial\":%lu,\"lookup_return_serial\":%lu,\"frame\":%lu,"
+        "\"lookup_source_pc\":%u,\"d0_source_pc\":%u,\"lookup_return_pc\":%u,\"d0_return_pc\":%u,"
+        "\"lookup_caller_pc\":%u,\"d0_caller_pc\":%u,\"slot_address\":%u,\"slot_value\":%u}",
+        p->manager,p->ref,p->address,p->type,p->generation_byte56,
+        p->lookup_call_id,p->lookup_enter_serial,p->d0_call_id,p->d0_enter_serial,
+        p->d0_return_serial,p->lookup_return_serial,p->frame,
+        p->lookup_source_pc,p->d0_source_pc,p->lookup_return_pc,p->d0_return_pc,
+        p->lookup_caller_pc,p->d0_caller_pc,p->slot_address,p->slot_value);
+}
 static int creature_at(const struct vector *objects, struct sample_refs *sample, uint32_t descriptor_root,
                        uint32_t ref, uint32_t *address, unsigned char *raw) {
     unsigned char header[24],descriptor[47];
@@ -368,10 +525,17 @@ void sacred_route_clock(long actual_ms, unsigned long frame, unsigned long compl
             completed_steps, queued_events, delivered_events);
 }
 
-void sacred_route_snapshot(long wanted_ms, long actual_ms, unsigned long frame, unsigned long completed_steps, unsigned long queued_events, unsigned long delivered_events) {
+void sacred_route_snapshot(long wanted_ms, long actual_ms, unsigned long frame, unsigned long completed_steps, unsigned long queued_events, unsigned long delivered_events, unsigned long observation_mask) {
     if (frame_clock && fflush(frame_clock) != 0) {
         fprintf(stderr, "[native-route] frame clock flush failed\n");
         _exit(2);
+    }
+    const char *font_enabled=getenv("SACRED_ROUTE_FONT_TRACE"),*scene_enabled=getenv("BRIDGE_SCENE");
+    if ((observation_mask & ~3UL) ||
+        ((observation_mask & 1UL) && (!font_enabled || strcmp(font_enabled,"1"))) ||
+        ((observation_mask & 2UL) && (!scene_enabled || strcmp(scene_enabled,"1")))) {
+        fprintf(stderr,"[native-route] snapshot observation mask refused: %lu\n",observation_mask);
+        return;
     }
     const char *dir = getenv("SACRED_ROUTE_DIR");
     if (!dir || !*dir) return;
@@ -395,7 +559,51 @@ void sacred_route_snapshot(long wanted_ms, long actual_ms, unsigned long frame, 
         vector_at(0x08ba8c00+30044,&definitions,80,4096) && vector_at(0x08ba8c00+30032,&variables,36,65536) &&
         vector_at(0x08b8b378,&quests,292,4096) && vector_at(0x08ba8c00+1060,&journal,372,4096) &&
         vector_at(0x08ba8c00+856,&callbacks,68,65536);
+    const char *run_id=getenv("SACRED_RUN_ID"),*content_sha=getenv("SACRED_CONTENT_SHA256"),*settings_sha=getenv("SACRED_INPUT_SETTINGS_SHA256");
+    int provenance_present=run_id||content_sha||settings_sha;
+    int provenance_valid=provenance_hex(run_id,32)&&provenance_hex(content_sha,64)&&provenance_hex(settings_sha,64);
+    if(provenance_present&&!provenance_valid)valid=0;
     fprintf(f,"{\"schema\":2,\"wanted_ms\":%ld,\"actual_ms\":%ld,\"frame\":%lu,\"input\":{\"completed_steps\":%lu,\"queued_events\":%lu,\"delivered_events\":%lu},\"valid\":%s",wanted_ms,actual_ms,frame,completed_steps,queued_events,delivered_events,valid?"true":"false");
+    fprintf(f,",\"observation_request\":{\"font\":%s,\"scene\":%s}",
+        observation_mask&1UL?"true":"false",observation_mask&2UL?"true":"false");
+    if(provenance_valid)
+        fprintf(f,",\"runtime_provenance\":{\"run_id\":\"%s\",\"provenance_file\":\"run.json\",\"content_sha256\":\"%s\",\"settings_sha256\":\"%s\",\"authority\":\"host_measured_inputs\"}",run_id,content_sha,settings_sha);
+    else fputs(",\"runtime_provenance\":null",f);
+    /* Original cGrannyModelManager810EF28 consumes this profile-derived f32
+     * separately from actor713/blend duration. Read bits, never call a getter
+     * or synthesize a default when the source field is unavailable.
+     */
+    uint32_t game_speed_bits=0;
+    int game_speed_read=read_exact(0x08b89b1c,&game_speed_bits,sizeof(game_speed_bits));
+    fputs(",\"game_rate_inputs\":{\"game_speed_bits\":",f);
+    if(game_speed_read)fprintf(f,"%u",game_speed_bits);else fputs("null",f);
+    fputs("}",f);
+    fprintf(f,",\"oracle_context\":"); oracle_context_json(f);
+    fprintf(f,",\"talk_trace\":"); talk_context_json(f);
+    fprintf(f,",\"sample_evaluation\":"); sample_capture_json(f,frame);
+    fprintf(f,",\"navigation_trace\":"); navigation_context_json(f);
+    fprintf(f,",\"navigation\":"); navigation_capture_json(f,frame);
+    fputs(",\"gameplay_trace\":",f);gameplay_context_json(f);
+    fputs(",\"gameplay\":",f);gameplay_capture_json(f,frame,hero_address);
+    fputs(",\"balance_trace\":",f);balance_context_json(f);
+    fputs(",\"balance\":",f);balance_capture_json(f,frame);
+    fputs(",\"cursor_trace\":",f);cursor_context_json(f);
+    fputs(",\"cursor\":",f);cursor_capture_json(f,frame);
+    fputs(",\"font_trace\":",f);font_context_json(f);
+    fputs(",\"font\":",f);font_capture_json(f,frame);
+    fputs(",\"bootstrap_trace\":",f);bootstrap_context_json(f);
+    fputs(",\"bootstrap\":",f);bootstrap_capture_json(f,frame);
+    const char *bridge_enabled=getenv("BRIDGE_SCENE");
+    if (bridge_enabled && !strcmp(bridge_enabled,"1")) {
+        void (*bridge_context)(FILE *)=dlsym(RTLD_DEFAULT,"bridge_scene_context_json");
+        void (*bridge_capture)(FILE *,unsigned long)=dlsym(RTLD_DEFAULT,"bridge_scene_capture_json");
+        if (!bridge_context || !bridge_capture) {
+            fprintf(f,",\"qualified\":false,\"stable_roots\":false,\"reason\":\"requested bridge observer unavailable\"}\n");
+            fclose(f);return;
+        }
+        fputs(",\"bridge_scene_context\":",f);bridge_context(f);
+        fputs(",\"bridge_scene\":",f);bridge_capture(f,frame);
+    }
     if (!valid) { fprintf(f,",\"qualified\":false,\"stable_roots\":false,\"reason\":\"undrained input, native roots, vector or hero identity unavailable\"}\n"); fclose(f); return; }
     fprintf(f,",\"game\":%u,\"manager\":%u,\"object_count\":%u,\"hero\":",game,manager,(objects.end-objects.begin)/4);
     actor_json(f,hero_address,hero);
@@ -416,11 +624,14 @@ void sacred_route_snapshot(long wanted_ms, long actual_ms, unsigned long frame, 
         if (!read_exact(definitions.begin+index*80,row,80)) { sample.issues|=READ_ISSUE; valid=0; break; }
         const char *name = !memcmp(row+4,"auftrag10\0",10)?"auftrag10":(!memcmp(row+4,"auftrag09\0",10)?"auftrag09":NULL);
         if (!name) continue;
-        uint32_t ref=u32(row,76),address=0; unsigned char actor[585];
+        uint32_t ref=u32(row,76),address=0; unsigned char actor[1236];
         int resolved=ref && observe_actor(&objects,&sample,ref,&address,actor,sizeof(actor));
         int bound=resolved && u32(actor,581)==index && u32(actor,16)==679;
         fprintf(f,"%s{\"index\":%u,\"name\":\"%s\",\"procedure\":%u,\"state\":%u,\"ref\":%u,\"round_trip\":%s,\"actor\":",comma++?",":"",index,name,u32(row,68),u32(row,72),ref,bound?"true":"false");
-        if (resolved) actor_json(f,address,actor); else fprintf(f,"null");
+        if (resolved) {
+            actor_json(f,address,actor);
+            fprintf(f,",\"stats\":"); stats_json(f,actor);
+        } else fprintf(f,"null");
         fprintf(f,"}");
         if (ref && !bound) { sample.issues|=IDENTITY_ISSUE; valid=0; }
     }
@@ -454,31 +665,55 @@ void sacred_route_snapshot(long wanted_ms, long actual_ms, unsigned long frame, 
         if (!read_exact(callbacks.begin+index*68,row,68)) { sample.issues|=READ_ISSUE; callbacks_valid=0; valid=0; break; }
         if (memcmp(row+4,"tot1\0",5)) continue;
         uint32_t ref=u32(row,0),address=0; unsigned char actor[1236];
-        int resolved=creature_at(&objects,&sample,descriptor_root,ref,&address,actor);
+        uint32_t retained=0;
+        while(retained<pending_count&&pending[retained].identity.ref!=ref)retained++;
+        int resolved=!(retained<pending_count&&pending[retained].deleting_seen)&&
+            creature_at(&objects,&sample,descriptor_root,ref,&address,actor);
         fprintf(f,"%s{\"index\":%u,\"procedure\":\"tot1\",\"ref\":%u,\"actor\":",comma++?",":"",index,ref);
         if (resolved) {
             actor_json(f,address,actor);
             fprintf(f,",\"stats\":"); stats_json(f,actor);
-            uint32_t retained=0;
-            while (retained<pending_count && !(pending[retained].identity.ref==ref &&
-                pending[retained].identity.address==address && pending[retained].identity.type==u32(actor,16))) retained++;
-            if (retained==pending_count) {
-                if (pending_count==TOT1_CAP) { pending_overflow=1; sample.issues|=CAP_ISSUE; valid=0; }
-                else pending[pending_count++] = (struct retained_actor){{ref,address,u32(actor,16)},wanted_ms,frame};
+            if(retained<pending_count) {
+                const struct retained_actor *bound=&pending[retained];
+                if(bound->identity.address!=address||bound->identity.type!=u32(actor,16)||
+                   bound->generation!=actor[56]||bound->manager!=manager||
+                   bound->retirement_stage||bound->retirement_invalid) {
+                    sample.issues|=IDENTITY_ISSUE;callbacks_valid=0;valid=0;
+                }
+            } else if(pending_count==TOT1_CAP) {
+                pending_overflow=1;sample.issues|=CAP_ISSUE;valid=0;
+            } else {
+                pending[pending_count++]=(struct retained_actor){
+                    .identity={ref,address,u32(actor,16)},.first_seen_ms=wanted_ms,
+                    .first_seen_frame=frame,.manager=manager,.generation=actor[56]};
             }
         } else { fprintf(f,"null"); callbacks_valid=0; valid=0; }
         fprintf(f,"}");
     }
-    fprintf(f,"],\"tot1_actors\":{\"capture_cap\":%u,\"origin_completeness\":\"unknown\",\"overflow\":%s,\"actors\":[",TOT1_CAP,pending_overflow?"true":"false");
+    fprintf(f,"],\"tot1_actors\":{\"lifecycle_schema\":1,\"manager\":%u,\"ref_vector\":[%u,%u,%u],\"source_serial\":%lu,"
+        "\"capture_cap\":%u,\"origin_completeness\":\"unknown\",\"overflow\":%s,\"actors\":[",
+        manager,objects.begin,objects.end,objects.capacity,gameplay_serial,TOT1_CAP,pending_overflow?"true":"false");
     for (uint32_t index=0;index<pending_count;index++) {
         const struct retained_actor *retained=&pending[index];
-        uint32_t address=0; unsigned char actor[1236];
-        int resolved=creature_at(&objects,&sample,descriptor_root,retained->identity.ref,&address,actor);
-        int match=resolved && address==retained->identity.address && u32(actor,16)==retained->identity.type;
-        fprintf(f,"%s{\"ref\":%u,\"bound_address\":%u,\"bound_type\":%u,\"first_seen_ms\":%ld,\"first_seen_frame\":%lu,\"identity_match\":%s,\"actor\":",
-            index?",":"",retained->identity.ref,retained->identity.address,retained->identity.type,retained->first_seen_ms,retained->first_seen_frame,match?"true":"false");
-        if (match) { actor_json(f,address,actor); fprintf(f,",\"stats\":"); stats_json(f,actor); }
-        else { fprintf(f,"null"); sample.issues|=IDENTITY_ISSUE; valid=0; }
+        uint32_t address=0,slot=0,value=0; unsigned char actor[1236];
+        int retired=retained->retirement_stage==4;
+        int retirement_valid=retired&&retained_retirement_at(retained,manager,&objects,frame,&slot,&value);
+        int resolved=!retired&&!retained->deleting_seen&&
+            creature_at(&objects,&sample,descriptor_root,retained->identity.ref,&address,actor);
+        int match=resolved&&!retained->retirement_invalid&&!retained->retirement_stage&&
+            retained->manager==manager&&address==retained->identity.address&&
+            u32(actor,16)==retained->identity.type&&actor[56]==retained->generation;
+        fprintf(f,"%s{\"ref\":%u,\"bound_address\":%u,\"bound_type\":%u,\"bound_generation\":%u,"
+            "\"first_seen_ms\":%ld,\"first_seen_frame\":%lu,\"retired\":%s,\"identity_match\":%s,\"actor\":",
+            index?",":"",retained->identity.ref,retained->identity.address,retained->identity.type,retained->generation,
+            retained->first_seen_ms,retained->first_seen_frame,retired?"true":"false",match?"true":"false");
+        if(match) {actor_json(f,address,actor);fprintf(f,",\"stats\":");stats_json(f,actor);}
+        else fputs("null",f);
+        if(retired) {
+            fputs(",\"retirement\":",f);retained_retirement_json(f,&retained->retirement);
+            fprintf(f,",\"current_slot_address\":%u,\"current_slot_value\":%u",slot,value);
+        }
+        if(!match&&!retirement_valid) {sample.issues|=IDENTITY_ISSUE;valid=0;}
         fprintf(f,"}");
     }
     fprintf(f,"]},\"item_census\":");
@@ -501,6 +736,17 @@ void sacred_route_snapshot(long wanted_ms, long actual_ms, unsigned long frame, 
         read_exact(hero_address,hero_after,sizeof(hero_after)) && !memcmp(hero,hero_after,sizeof(hero)) &&
         inventory.available && read_exact(inventory.root+hero_ref*4480,inventory_raw_after,sizeof(inventory_raw_after)) &&
         !memcmp(inventory.raw,inventory_raw_after,sizeof(inventory.raw));
+    for(uint32_t index=0;index<pending_count;index++) {
+        const struct retained_actor *r=&pending[index];
+        uint32_t slot=0,value=0;unsigned char generation=0;
+        int stable=r->retirement_stage==4?
+            retained_retirement_at(r,manager,&objects,frame,&slot,&value):
+            (!r->deleting_seen&&!r->retirement_invalid&&!r->retirement_stage&&
+             r->manager==manager&&r->identity.ref<(objects.end-objects.begin)/4&&
+             read_exact(objects.begin+r->identity.ref*4,&value,4)&&value==r->identity.address&&
+             read_exact(value+56,&generation,1)&&generation==r->generation);
+        if(!stable) {sample.issues|=IDENTITY_ISSUE;refs_stable=0;}
+    }
     if (!roots_stable) sample.issues|=IDENTITY_ISSUE;
     if (pending_overflow) sample.issues|=CAP_ISSUE;
     valid = valid && roots_stable && refs_stable && !sample.issues;

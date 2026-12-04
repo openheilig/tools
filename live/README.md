@@ -19,6 +19,9 @@ which checks the machine the game runs on.
 | `log_timeline.sh` | Launch once and sample the debug log on an interval. |
 | `altest.c` | Can the bundled OpenAL open an output device on this machine? Asks the library directly, outside the engine. |
 
+To run Windows Sacred Gold or the 2001 Armalion prerelease as a reference in a
+local VM, see [vm-oracles.md](vm-oracles.md).
+
 `patch_1002.py` ships the compatibility patches only. The activation sites are
 kept out of this repository on purpose — see the note at the end of
 [../README.md](../README.md).

@@ -66,6 +66,19 @@ there and 29 of 2413 are in `sacred_orig`. **`sacred_orig` is the citation
 standard.** Verify a finding there before writing it down, whatever tool found
 it.
 
+## Local workflow helpers
+
+- `openheilig-main.sh WORKSPACE PROFILE [OMP_ARGS...]` starts `omp` only
+  when called explicitly. Relative profile paths resolve from `WORKSPACE`.
+- `phase_workflow.py --workspace ROOT --state WORKLIST` validates packet
+  order and acceptance evidence without granting launch authority.
+- `workflow_capabilities.py --out CACHE` reads a local cache. Add
+  `--refresh --session-observations OBSERVATIONS` to refresh it using tool
+  version probes and existing proof hashes. Relative proof paths resolve
+  from the observations file's directory.
+
+Keep profiles, worklists, observations, and generated caches local.
+
 ## Running them
 
 They are cwd-relative: run from the workspace root, where `install/` is

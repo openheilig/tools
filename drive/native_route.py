@@ -14,6 +14,7 @@ import re
 import shutil
 import select
 import signal
+import struct
 import subprocess
 import time
 
@@ -61,6 +62,56 @@ def script_steps(text):
 def sha256(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def oracle_context(directory, requested):
+    """Admit corrected context only from this run's complete guarded hook log."""
+    path = directory / "clock-correction.jsonl"
+    context = {"mode": "unmodified", "clock_precision_requested": requested,
+        "corrected_oracle": False, "original_file_mutated": False,
+        "clock_epoch_changed": False, "game_owned_targets": []}
+    if not requested:
+        if path.exists():
+            raise ValueError("unrequested clock correction evidence")
+        return context
+    try:
+        rows = [json.loads(line) for line in path.read_text(encoding="ascii").splitlines()]
+    except (OSError, ValueError) as error:
+        raise ValueError("requested clock correction lacks a valid log; rebuild native_route.so") from error
+    if len(rows) < 3 or any(not isinstance(row, dict) for row in rows):
+        raise ValueError("requested clock correction log is incomplete")
+    installed, end = rows[0], rows[-1]
+    targets = ["0x83d03d0", "0x83d03fc"]
+    if (installed.get("event") != "correction_installed" or installed.get("corrected_oracle") is not True
+            or installed.get("original_file_mutated") is not False or installed.get("clock_epoch_changed") is not False
+            or installed.get("game_owned_targets") != targets
+            or any(not isinstance(installed.get(key), str) or not re.fullmatch(r"e9[0-9a-f]{8}", installed[key])
+                for key in ("getter_jump_hex", "setter_jump_hex"))):
+        raise ValueError("requested clock correction installation/targets/scope are invalid")
+    if (end.get("event") != "correction_end"
+            or any(type(end.get(key)) is not int or not 0 < end[key] <= 0xffffffff for key in ("clock", "sets", "gets"))):
+        raise ValueError("requested clock correction lacks an active singleton and complete end record")
+    sets, gets = 0, 0
+    for row in rows[1:-1]:
+        event = row.get("event")
+        if (event not in ("pause_set", "pause_get") or type(row.get("clock")) is not int or row["clock"] != end["clock"]
+                or any(type(row.get(key)) is not int or row[key] not in (0, 1) for key in ("flag", "clock_byte0"))
+                or (event == "pause_set" and row["flag"] != row["clock_byte0"])):
+            raise ValueError("requested clock correction event/instance is invalid")
+        for key, width, fmt in (("now_bits", 16, ">d"), ("baseline_before_bits", 16, ">d"),
+                ("baseline_after_bits", 16, ">d"), ("returned_or_cached_duration_bits", 8, ">f")):
+            bits = row.get(key)
+            if not isinstance(bits, str) or not re.fullmatch(r"0x[0-9a-f]{" + str(width) + "}", bits):
+                raise ValueError("requested clock correction event bits are invalid")
+            value = struct.unpack(fmt, bytes.fromhex(bits[2:]))[0]
+            if not math.isfinite(value) or (width == 8 and value < 0):
+                raise ValueError("requested clock correction duration/reference is invalid")
+        sets += event == "pause_set"
+        gets += event == "pause_get"
+    if sets != end["sets"] or gets > end["gets"]:
+        raise ValueError("requested clock correction event counters are inconsistent")
+    context.update(mode="corrected-clock-precision", corrected_oracle=True, game_owned_targets=targets)
+    return context
 
 
 def frame_clock_summary(path, receipts):

@@ -20,6 +20,9 @@
 !*.sh
 !*.c
 !*.h
+!/shim/native_gameplay_operand_functions.inc
+!/shim/native_gameplay_operand_returns.inc
+!/shim/native_gameplay_operand_sites.inc
 !*.def
 !*.gdb
 !*.md

@@ -54,6 +54,14 @@ their checkpoint receipts. Counter resets, unobserved updates, and missing
 presented frames are recorded separately. The observer does not invoke or
 override the native clock; this is not a replacement for a frozen run.
 
+Use `--relay` to read bounded JSON input, checkpoint and finish commands
+from stdin. Rebuild both shims together. With `--frame-clock`, successful
+reports require at least one sampled checkpoint and matching input receipts.
+Use `--bind-runtime-inputs` only with an owned `OPENHEILIG_CONTENT_MEASURER`
+Godot script and a sibling engine checkout. The optional writer probe also
+requires an explicit `OPENHEILIG_WRITER_WORKSPACE` containing its bound inputs
+and output.
+
 The observed bounded reference uses declared routes, not historical Skip Tutorial:
 
 ```sh

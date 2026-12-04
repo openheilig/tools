@@ -6,6 +6,7 @@ output, including the isolated LGP profile and saves, must remain private.
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -14,18 +15,16 @@ import re
 import shutil
 import select
 import signal
-import struct
 import subprocess
+import struct
 import time
 import sys
 import uuid
-import importlib.util
 
 from PIL import Image
 
 LIVE_SHA256 = "8784ae11f876d1c7aeb2f9afeb4d721c8c6ac0c1788ac71b5d817095812528a4"
 TOOLS_ROOT = Path(__file__).resolve().parents[1]
-
 
 OBSERVATION_PROTOCOL = "selective-v1"
 OBSERVER_BITS = {"font": 1, "scene": 2}
@@ -216,47 +215,7 @@ def oracle_context(directory, requested):
     return context
 
 
-def frame_clock_summary(path, receipts):
-    first, last = min(receipts), max(receipts)
-    previous = None
-    frame_gaps = tick_gaps = resets = count = 0
-    matched = set()
-    with path.open(encoding="ascii") as stream:
-        for line in stream:
-            fields = line.rstrip("\n").split("\t")
-            if len(fields) != 8 or any(not value.isdecimal() for value in fields):
-                raise ValueError("malformed native frame clock row")
-            frame, at, tick, stamp, elapsed, completed, queued, drained = map(int, fields)
-            if not frame or not stamp or drained > queued or tick >= 2**32:
-                raise ValueError("invalid native frame clock operands")
-            if frame < first or frame > last:
-                continue
-            count += 1
-            if previous is not None:
-                old_frame, old_at, old_tick, old_stamp, old_counts = previous
-                if frame <= old_frame or at < old_at or stamp < old_stamp \
-                        or any(a < b for a, b in zip((completed, queued, drained), old_counts)):
-                    raise ValueError("native frame clock or input receipts moved backward")
-                frame_gaps += frame - old_frame - 1
-                if tick < old_tick:
-                    resets += 1
-                elif tick == old_tick and stamp != old_stamp:
-                    raise ValueError("unchanged native update counter emitted a new timestamp")
-                elif tick == old_tick + 1 and stamp - old_stamp != elapsed:
-                    raise ValueError("native frame clock interval disagrees with consecutive timestamps")
-                elif tick > old_tick + 1:
-                    tick_gaps += tick - old_tick - 1
-            previous = frame, at, tick, stamp, (completed, queued, drained)
-            if frame in receipts:
-                if receipts[frame] != (at, completed, queued, drained):
-                    raise ValueError("native frame clock does not join its checkpoint input receipt")
-                matched.add(frame)
-    if matched != receipts.keys():
-        raise ValueError("native frame clock is missing a checkpoint")
-    return {"file": path.name, "sha256": sha256(path), "first_frame": first,
-            "last_frame": last, "rows": count, "missing_presented_frames": frame_gaps,
-            "unobserved_updates": tick_gaps, "counter_resets": resets}
-
+TALK_TRACE_SITES = ["0x82d830e", "0x82d811d", "0x82d81d8", "0x82f2205", "0x82f2aa1"]
 
 
 def talk_trace_context(directory, requested):
@@ -1711,17 +1670,133 @@ class RelaySession:
             return reason, False
 
 
+def measure_runtime_content(install, output, private_home, private_tmp):
+    script = Path(os.environ["OPENHEILIG_CONTENT_MEASURER"]).resolve(strict=True)
+    engine = TOOLS_ROOT.parent / "engine"
+    if not script.is_file() or script.suffix != ".gd" or not (engine / "project.godot").is_file():
+        raise ValueError("runtime content measurement requires a Godot script and sibling engine checkout")
+    environment = dict(os.environ, HOME=str(private_home), TMPDIR=str(private_tmp))
+    environment.pop("LD_PRELOAD", None)
+    try:
+        result = subprocess.run(["godot", "--headless", "--path", str(engine),
+            "--script", str(script), "--", str(install), str(output)],
+            env=environment, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError("mounted content measurement exceeded its owned deadline") from error
+    if result.returncode:
+        raise ValueError("mounted content measurement failed: " + result.stderr.strip())
+    measurement = json.loads(output.read_text())
+    identity, encoded = measurement.get("identity"), measurement.get("contract_json")
+    if (not isinstance(identity, dict) or identity.get("policy") != "whole-file-data-v1"
+            or not isinstance(encoded, str)
+            or hashlib.sha256(encoded.encode("utf-8")).hexdigest() != identity.get("sha256")
+            or measurement.get("install_root") != str(install)):
+        raise ValueError("mounted content lacks canonical measured identity")
+    return measurement
+
+
+def frame_clock_summary(path, receipts):
+    first, last = min(receipts), max(receipts)
+    previous = None
+    frame_gaps = tick_gaps = resets = count = 0
+    matched = set()
+    with path.open(encoding="ascii") as stream:
+        for line in stream:
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) != 8 or any(not value.isdecimal() for value in fields):
+                raise ValueError("malformed native frame clock row")
+            frame, at, tick, stamp, elapsed, completed, queued, drained = map(int, fields)
+            if not frame or not stamp or drained > queued or tick >= 2**32:
+                raise ValueError("invalid native frame clock operands")
+            if frame < first or frame > last:
+                continue
+            count += 1
+            if previous is not None:
+                old_frame, old_at, old_tick, old_stamp, old_counts = previous
+                if frame <= old_frame or at < old_at or stamp < old_stamp \
+                        or any(a < b for a, b in zip((completed, queued, drained), old_counts)):
+                    raise ValueError("native frame clock or input receipts moved backward")
+                frame_gaps += frame - old_frame - 1
+                if tick < old_tick:
+                    resets += 1
+                elif tick == old_tick and stamp != old_stamp:
+                    raise ValueError("unchanged native update counter emitted a new timestamp")
+                elif tick == old_tick + 1 and stamp - old_stamp != elapsed:
+                    raise ValueError("native frame clock interval disagrees with consecutive timestamps")
+                elif tick > old_tick + 1:
+                    tick_gaps += tick - old_tick - 1
+            previous = frame, at, tick, stamp, (completed, queued, drained)
+            if frame in receipts:
+                if receipts[frame] != (at, completed, queued, drained):
+                    raise ValueError("native frame clock does not join its checkpoint input receipt")
+                matched.add(frame)
+    if matched != receipts.keys():
+        raise ValueError("native frame clock is missing a checkpoint")
+    return {"file": path.name, "sha256": sha256(path), "first_frame": first,
+            "last_frame": last, "rows": count, "missing_presented_frames": frame_gaps,
+            "unobserved_updates": tick_gaps, "counter_resets": resets}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install", type=Path, required=True)
     parser.add_argument("--preload-dir", type=Path, required=True, help="private rebuilt autopilot.so and native_route.so")
     parser.add_argument("--output", type=Path, required=True, help="new private directory outside install/source")
     parser.add_argument("--input-file", type=Path, required=True, help="authored semicolon-separated native input")
-    parser.add_argument("--shots", required=True, help="strictly increasing milliseconds from process start")
+    parser.add_argument("--shots", required=True, help="increasing process milliseconds; empty only with --relay for source-driven first capture")
+    parser.add_argument("--font-shots", default="", help="canonical initial --shots subset requesting font windows")
+    parser.add_argument("--scene-shots", default="", help="canonical initial --shots subset requesting scene samples")
     parser.add_argument("--duration", type=float, required=True, help="owned process deadline, seconds")
     parser.add_argument("--profile-source", type=Path, help="clone a previous private home/.lgp/sacred profile for restart/load")
+    parser.add_argument("--correct-clock-precision", action="store_true",
+        help="explicitly enable the guarded private game-owned pause precision correction")
+    parser.add_argument("--trace-talk", action="store_true",
+        help="explicitly enable byte-bound game-owned TALK/request/promotion observation hooks")
+    parser.add_argument("--trace-samples", action="store_true",
+        help="explicitly observe bounded game-owned body draw output without SDK queries")
+    parser.add_argument("--trace-navigation", action="store_true",
+        help="observe source-owned pointer/pan/goal calls without additional getters")
+    parser.add_argument("--trace-gameplay", action="store_true",
+        help="observe source-owned art/healing/damage/item/save calls without state writes")
+    parser.add_argument("--trace-cursor", action="store_true",
+        help="observe source-owned cursor/grid/item context without additional getters")
+    parser.add_argument("--trace-font", action="store_true",
+        help="observe original font/text/glyph call inputs and outputs without provider inspection")
+    parser.add_argument("--trace-bootstrap", action="store_true",
+        help="observe original startup resolver lifecycle and capability output words")
+    parser.add_argument("--trace-bridge", action="store_true",
+        help="request bounded exact-next-frame bridge scene samples for captures")
+    parser.add_argument("--bind-runtime-inputs", action="store_true",
+        help="bind existing measured mounted data/settings provenance without bridge sampling")
+    parser.add_argument("--bridge-after-ms", type=int, default=0,
+        help="declared process-time lower bound for bridge scene capture requests")
+    parser.add_argument("--scene-config", type=Path,
+        help="preauthored route-checkpoints-v1 JSON with ordered role/ROI windows; no implicit bridge goals")
+    parser.add_argument("--relay", action="store_true",
+        help="opt in to bounded stdin JSON input/checkpoint/finish commands; progress is provisional")
+    parser.add_argument("--mouse-hold-max-ms", type=int,
+        help="owned synthetic left-hold shadow ceiling in milliseconds, 1..3600000; no key/right-button change")
+    parser.add_argument("--provider-config", type=Path,
+        help="permit-bound read-only provider metadata; dedicated caller owns once-only authorization")
+    parser.add_argument("--writer-probe", type=Path,
+        help="permit-bound passive writer config; consolidated caller owns the once-only source authorization")
     parser.add_argument("--frame-clock", action="store_true", help="retain guarded native clock samples at each presented frame")
     args = parser.parse_args()
+    if args.mouse_hold_max_ms is not None and not 1 <= args.mouse_hold_max_ms <= 3600000:
+        raise ValueError("owned mouse hold ceiling must be 1..3600000 milliseconds")
+    bind_runtime_inputs = args.trace_bridge or args.bind_runtime_inputs
+    if bind_runtime_inputs and not os.environ.get("OPENHEILIG_CONTENT_MEASURER"):
+        raise ValueError("set OPENHEILIG_CONTENT_MEASURER to an owned content measurement script")
+    scene_config = None
+    if args.scene_config is not None:
+        if not args.trace_bridge:
+            raise ValueError("--scene-config requires --trace-bridge")
+        scene_config = relay_json(args.scene_config.read_text(encoding="ascii"))
+        scene_wire, scene_digest = scene_configuration(scene_config)
+    if args.trace_font and not args.trace_cursor:
+        raise ValueError("font source observation requires its shared cursor texture owner")
+    if args.bridge_after_ms < 0 or (args.bridge_after_ms and not args.trace_bridge):
+        raise ValueError("bridge phase start must be nonnegative and explicitly requested")
     install, preloads, out = (path.resolve() for path in (args.install, args.preload_dir, args.output))
     if out.exists() or out.is_relative_to(install) or out.is_relative_to(TOOLS_ROOT):
         raise ValueError("output must be new and outside the installation and source checkout")
@@ -1731,19 +1806,69 @@ def main():
     if sha256(executable) != LIVE_SHA256:
         raise ValueError("native observer offsets refuse this executable SHA256")
     libraries = [preloads / name for name in ("autopilot.so", "native_route.so")]
+    provider_capture = None
+    if args.provider_config is not None:
+        if (not args.relay or not args.bind_runtime_inputs or not args.correct_clock_precision or
+                args.duration != 30 or args.shots != "24250" or args.writer_probe is not None or
+                any((args.trace_talk, args.trace_samples, args.trace_navigation, args.trace_gameplay,
+                     args.trace_cursor, args.trace_font, args.trace_bootstrap, args.trace_bridge))):
+            raise ValueError("provider acquisition requires the fixed startup-only relay/capture scope")
+        provider_spec = importlib.util.spec_from_file_location("owned_provider_metadata",
+            Path(__file__).with_name("native_provider_metadata.py"))
+        provider_module = importlib.util.module_from_spec(provider_spec)
+        provider_spec.loader.exec_module(provider_module)
+        provider_config = provider_module.load_config(args.provider_config)
+        if Path(provider_config["executable"]["path"]).resolve() != executable:
+            raise ValueError("provider configuration executable differs from owned installation")
+        if script_steps(args.input_file.read_text()) != script_steps(
+                "6000 click 512 287; 12000 click 228 400; 16000 click 605 715"):
+            raise ValueError("provider acquisition startup inputs differ")
+        provider_capture = (provider_module, provider_config)
+    if args.trace_bridge:
+        if not args.trace_navigation or not args.trace_samples:
+            raise ValueError("bridge scene captures require source-bound navigation and body-output observation")
+        libraries.append(preloads / "bridge_scene_probe.so")
     if any(not path.is_file() for path in libraries):
-        raise ValueError("both private rebuilt preload libraries are required")
+        raise ValueError("requested private rebuilt preload libraries are required")
+    writer_watch = writer_config = None
+    if args.writer_probe is not None:
+        spec = importlib.util.spec_from_file_location("owned_native_writer_watch",
+            Path(__file__).with_name("native_writer_watch.py"))
+        writer_watch = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(writer_watch)
+        writer_config = writer_watch.load_config(args.writer_probe)
+        if (not args.relay or not args.trace_navigation or not args.trace_gameplay or
+                writer_watch.bound_file(writer_config["executable"]) != executable or
+                writer_watch.bound_file(writer_config["observer"]) != preloads / "native_route.so" or
+                writer_watch.private_path(writer_config["output"]) != out):
+            raise ValueError("writer probe must retain this exact relay, observer, executable and output")
     text = args.input_file.read_text(encoding="ascii")
     steps = script_steps(text)
-    if not re.fullmatch(r"[0-9]+(,[0-9]+)*", args.shots):
-        raise ValueError("shots must be a comma-separated integer list")
-    shots = [int(value) for value in args.shots.split(",")]
-    if not 0 < len(shots) <= 64 or any(ms > 2147483647 for ms in shots) or any(a >= b for a, b in zip(shots, shots[1:])):
-        raise ValueError("shots must be unique, increasing native timestamps (at most 64)")
-    if not math.isfinite(args.duration) or args.duration <= max(shots[-1], steps[-1]["ms"]) / 1000:
+    if args.shots == "" and args.relay:
+        shots = []
+    else:
+        if not re.fullmatch(r"[0-9]+(,[0-9]+)*", args.shots):
+            raise ValueError("shots must be a comma-separated integer list")
+        shots = [int(value) for value in args.shots.split(",")]
+        if not 0 < len(shots) <= 64 or any(ms > 2147483647 for ms in shots) or any(a >= b for a, b in zip(shots, shots[1:])):
+            raise ValueError("shots must be unique, increasing native timestamps (at most 64)")
+    shot_observers = initial_observer_selection(shots, args.font_shots, args.scene_shots,
+        font_enabled=args.trace_font, scene_enabled=args.trace_bridge,
+        bridge_after_ms=args.bridge_after_ms)
+    if scene_config is not None:
+        scene_count = sum("scene" in channels for channels in shot_observers.values())
+        if scene_count > len(scene_config["checkpoints"]) or (not args.relay and scene_count != len(scene_config["checkpoints"])):
+            raise ValueError("selected scenes must consume the authored windows exactly, without raising caps")
+    initial_observers = [{"shot_ms": ms, "observers": list(shot_observers[ms])} for ms in shots]
+    enabled_observers = [name for name, enabled in (("font", args.trace_font),
+        ("scene", args.trace_bridge)) if enabled]
+    last_initial_shot = shots[-1] if shots else 0
+    if not math.isfinite(args.duration) or args.duration <= max(last_initial_shot, steps[-1]["ms"]) / 1000:
         raise ValueError("deadline must follow every requested input and capture")
-    if shots[-1] < steps[-1]["ms"]:
+    if shots and last_initial_shot < steps[-1]["ms"]:
         raise ValueError("final guarded capture must follow every declared input")
+    if args.relay and not 0 < args.duration * 1000 <= 2147483647:
+        raise ValueError("relay deadline must fit a positive signed native millisecond timestamp")
     profile = None
     if args.profile_source:
         profile = (args.profile_source / ".lgp" / "sacred").resolve()
@@ -1751,6 +1876,8 @@ def main():
             raise ValueError("profile-source must be an existing private oracle home")
         if out.is_relative_to(profile):
             raise ValueError("output must not be inside the source profile")
+    if bind_runtime_inputs and profile is None:
+        raise ValueError("runtime input binding requires the retained frozen settings profile")
     if not shutil.which("Xvfb"):
         raise ValueError("Xvfb is required")
 
@@ -1758,11 +1885,24 @@ def main():
     home, private_tmp = out / "home", out / "runtime-tmp"
     home.mkdir(mode=0o700)
     private_tmp.mkdir(mode=0o700)
+    bridge_out = out / "bridge-scenes"
+    if args.trace_bridge:
+        bridge_out.mkdir(mode=0o700)
     if profile:
         shutil.copytree(profile, home / ".lgp" / "sacred")
+    run_id = uuid.uuid4().hex
+    content_before = None
+    input_settings_sha256 = None
+    measurement_home = out / "measurement-home"
+    if bind_runtime_inputs:
+        measurement_home.mkdir(mode=0o700)
+        shutil.copyfile(home / ".lgp" / "sacred" / "settings.cfg", out / "input-settings.cfg")
+        input_settings_sha256 = sha256(out / "input-settings.cfg")
+        content_before = measure_runtime_content(install, out / "content-before.json",
+            measurement_home, private_tmp)
     # Remove inherited test/alternate-binary/mutating observer switches. The
     # install launcher supplies its normal xshim/GL stack; add only our observers.
-    environment = {key: value for key, value in os.environ.items() if not key.startswith(("SACRED_", "XSHIM_"))}
+    environment = {key: value for key, value in os.environ.items() if not key.startswith(("SACRED_", "XSHIM_", "BRIDGE_SCENE"))}
     environment.pop("LD_PRELOAD", None)
     environment.pop("SDL_VIDEODRIVER", None)
     environment.pop("XAUTHORITY", None)
@@ -1770,53 +1910,110 @@ def main():
         SACRED_ORACLE_HOME=str(home), SACRED_ROUTE_DIR=str(out), SACRED_SHOT_DIR=str(out),
         SACRED_PRELOAD=":".join(str(path) for path in libraries),
         SACRED_AUTO="; ".join(f"{step['ms']} {step['action']}" + "".join(f" {arg}" for arg in step["args"]) for step in steps),
-        SACRED_SHOT=",".join(str(ms) for ms in shots), SACRED_INPUT_LOG=str(out / "input.tsv"))
+        SACRED_SHOT=",".join(str(ms) for ms in shots),
+        SACRED_SHOT_OBSERVERS=",".join(str(observer_mask(shot_observers[ms])) for ms in shots),
+        SACRED_INPUT_LOG=str(out / "input.tsv"))
+    if args.mouse_hold_max_ms is not None:
+        environment["SACRED_MOUSE_HOLD_MAX_MS"] = str(args.mouse_hold_max_ms)
+    if args.correct_clock_precision:
+        environment["SACRED_ORACLE_CLOCK_PRECISION"] = "1"
+    if args.trace_talk:
+        environment["SACRED_ROUTE_TALK_TRACE"] = "1"
+    if args.trace_samples:
+        environment["SACRED_ROUTE_SAMPLE_TRACE"] = "1"
+    if args.trace_navigation:
+        environment["SACRED_ROUTE_NAV_TRACE"] = "1"
+    if args.trace_gameplay:
+        environment["SACRED_ROUTE_GAMEPLAY_TRACE"] = "1"
+    if args.trace_cursor:
+        environment["SACRED_ROUTE_CURSOR_TRACE"] = "1"
+    if args.trace_font:
+        environment.update(SACRED_ROUTE_FONT_TRACE="1", SACRED_ROUTE_FONT_FRAMES="1")
+    if args.trace_bootstrap:
+        environment["SACRED_ROUTE_BOOTSTRAP_TRACE"] = "1"
+    if args.trace_bridge:
+        environment.update(BRIDGE_SCENE="1", BRIDGE_SCENE_OUT=str(bridge_out),
+            BRIDGE_SCENE_AFTER_MS=str(args.bridge_after_ms))
+        if scene_config is not None:
+            environment["BRIDGE_SCENE_CONFIG"] = scene_wire
+    if bind_runtime_inputs:
+        environment.update(SACRED_RUN_ID=run_id,
+            SACRED_CONTENT_SHA256=content_before["identity"]["sha256"],
+            SACRED_INPUT_SETTINGS_SHA256=input_settings_sha256)
     if args.frame_clock:
         environment["SACRED_ROUTE_CLOCK"] = str(out / "frame-clock.tsv")
     command = [str(launcher), "--windowed", "--nodialog"]
+    if writer_config is not None:
+        command = writer_watch.debugger_command(command, args.writer_probe)
     start = time.monotonic()
     terminated = False
-    # Wait for the actual exec'd game, not an xvfb-run shell that can exit
-    # on SIGTERM before Sacred finishes saving preferences and closing logs.
-    with (out / "xserver.log").open("wb") as xlog, (out / "process.log").open("wb") as log:
-        protocol = b"MIT-MAGIC-COOKIE-1"
-        xauthority = private_tmp / "Xauthority"
-        with os.fdopen(os.open(xauthority, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as authority:
-            authority.write(b"\xff\xff\x00\x00\x00\x00\x00\x12" + protocol + b"\x00\x10" + os.urandom(16))
-        display_read, display_write = os.pipe()
-        server = subprocess.Popen(["Xvfb", "-displayfd", str(display_write), "-screen", "0", "1024x768x24", "-nolisten", "tcp", "-auth", str(xauthority)],
-            env=environment, stdout=xlog, stderr=subprocess.STDOUT, pass_fds=(display_write,), start_new_session=True)
-        os.close(display_write)
-        try:
+    relay = None
+    session_error = None
+    code, process, server = None, None, None
+    display_read = display_write = None
+    xauthority = private_tmp / "Xauthority"
+    # Only the game receives relay ends; Xvfb gets its display announcement FD.
+    try:
+        if args.relay:
+            relay = RelaySession(out, steps, shots, int(args.duration * 1000), args.correct_clock_precision,
+                enabled_observers=enabled_observers, shot_observers=shot_observers,
+                bridge_after_ms=args.bridge_after_ms, scene_config=scene_config)
+        with (out / "xserver.log").open("wb") as xlog, (out / "process.log").open("wb") as log:
+            # The server chooses its display number after loading this file.
+            # A per-run FamilyWild record works for that number without xauth.
+            protocol = b"MIT-MAGIC-COOKIE-1"
+            cookie = os.urandom(16)
+            authority = struct.pack(">4H", 0xffff, 0, 0, len(protocol))
+            xauthority.touch(mode=0o600, exist_ok=False)
+            xauthority.write_bytes(authority + protocol + struct.pack(">H", len(cookie)) + cookie)
+            display_read, display_write = os.pipe()
+            server = subprocess.Popen(["Xvfb", "-displayfd", str(display_write),
+                "-screen", "0", "1024x768x24", "-nolisten", "tcp", "-auth", str(xauthority)],
+                env=environment, stdout=xlog, stderr=subprocess.STDOUT, pass_fds=(display_write,), start_new_session=True)
+            os.close(display_write)
+            display_write = None
             if not select.select([display_read], [], [], 10)[0]:
                 raise ValueError("owned Xvfb did not announce a display")
             display = os.read(display_read, 64).decode("ascii").strip()
             if not display.isdigit():
                 raise ValueError("owned Xvfb returned an invalid display")
             environment.update(DISPLAY=":" + display, XAUTHORITY=str(xauthority))
-            process = subprocess.Popen(command, env=environment, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-            try:
-                process.wait(timeout=args.duration)
-            except subprocess.TimeoutExpired:
-                terminated = True
-            finally:
-                if process.poll() is None:
-                    os.killpg(process.pid, signal.SIGTERM)
-                    try:
-                        process.wait(timeout=8)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
-                code = process.wait()
+            if relay:
+                environment.update(relay.environment())
+            process = subprocess.Popen(command, env=environment, stdout=log, stderr=subprocess.STDOUT,
+                pass_fds=(relay.request_read, relay.ack_write) if relay else (), start_new_session=True)
+            if relay:
+                relay.release_game_ends()
+                session_error, terminated = relay.run(process, sys.stdin.fileno(), provider_capture=provider_capture)
+            else:
+                try:
+                    process.wait(timeout=args.duration)
+                except subprocess.TimeoutExpired:
+                    terminated = True
+    except (OSError, ValueError, KeyboardInterrupt) as error:
+        if not args.relay:
+            raise
+        session_error = str(error) or "relay interrupted"
+        if relay:
+            relay.record("session_error", error=session_error)
+    finally:
+        try:
+            if writer_config is None:
+                code = stop_owned(process)
+            else:
+                try:
+                    code = writer_watch.cleanup(process, writer_config, stop_parent=stop_owned)
+                except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                    session_error = (session_error + "; " if session_error else "") + "writer cleanup: " + str(error)
+                    code = process.returncode if process is not None else None
         finally:
-            os.close(display_read)
-            if server.poll() is None:
-                os.killpg(server.pid, signal.SIGTERM)
-            try:
-                server.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                os.killpg(server.pid, signal.SIGKILL)
-                server.wait()
-            xauthority.unlink()
+            stop_owned(server)
+            xauthority.unlink(missing_ok=True)
+            for fd in (display_read, display_write):
+                if fd is not None:
+                    os.close(fd)
+            if relay:
+                relay.close()
     profile_out = home / ".lgp" / "sacred"
     for name in ("debug.log", "settings.cfg", "backtrace.txt"):
         source = profile_out / name
@@ -1827,11 +2024,126 @@ def main():
         "launcher_sha256": sha256(launcher), "preload_sha256": {path.name: sha256(path) for path in libraries},
         "input": steps, "shots_ms": shots, "command": command, "private_home": str(home),
         "profile_source": str(profile) if profile else None, "exit_code": code,
-        "owned_deadline_termination": terminated, "duration_seconds": time.monotonic() - start, "captures": []}
+        "owned_deadline_termination": terminated, "duration_seconds": time.monotonic() - start, "captures": [],
+        "mouse_hold_max_ms": args.mouse_hold_max_ms,
+        "talk_trace_requested": args.trace_talk,
+        "sample_trace_requested": args.trace_samples,
+        "navigation_trace_requested": args.trace_navigation,
+        "gameplay_trace_requested": args.trace_gameplay,
+        "cursor_trace_requested": args.trace_cursor,
+        "font_trace_requested": args.trace_font,
+        "bootstrap_trace_requested": args.trace_bootstrap,
+        "bridge_trace_requested": args.trace_bridge,
+        "runtime_input_binding_requested": bind_runtime_inputs,
+        "bridge_after_ms": args.bridge_after_ms,
+        "oracle_context": {"mode": "unqualified-clock-precision" if args.correct_clock_precision else "unmodified",
+            "clock_precision_requested": args.correct_clock_precision,
+            "corrected_oracle": False, "original_file_mutated": False, "clock_epoch_changed": False,
+            "game_owned_targets": []}}
+    report.update(run_id=run_id, executable_file=str(executable))
+    if writer_config is not None:
+        witness_path = out / "writer-watch.json"
+        report["source_writer_probe"] = {"purpose": "passive_writer_acquisition_only",
+            "config": writer_watch.binding(args.writer_probe), "debugger_exit_code": code,
+            "evidence": "writer-watch.json" if witness_path.is_file() else None,
+            "evidence_sha256": sha256(witness_path) if witness_path.is_file() else None,
+            "source_admitted": False, "R0_qualified": False}
+    if scene_config is not None:
+        report.update(scene_capture_config=scene_config, scene_capture_config_sha256=scene_digest)
+    if relay is not None:
+        shot_observers = relay.shot_observers
+    report.update(observation_protocol=OBSERVATION_PROTOCOL, initial_observers=initial_observers,
+        accepted_observers=[{"shot_ms": ms, "observers": list(shot_observers[ms])} for ms in shots])
+    if bind_runtime_inputs:
+        report.update(input_settings_file="input-settings.cfg",
+            input_settings_sha256=input_settings_sha256)
+    if args.relay:
+        report.update(relay=True, owned_finish_termination=bool(relay and relay.finished and session_error is None),
+            relay_commands=relay.commands if relay else [], relay_events=relay.events if relay else [],
+            captures=list(relay.captures) if relay else [],
+            relay_context="provisional until complete shutdown audit")
+        if relay is not None and (out / "relay.jsonl").is_file():
+            report["relay_trace_sha256"] = sha256(out / "relay.jsonl")
     failure = None
     try:
-        if not terminated or code not in (-signal.SIGTERM, 0):
+        if bind_runtime_inputs:
+            content_after = measure_runtime_content(install, out / "content-after.json",
+                measurement_home, private_tmp)
+            unchanged = (content_after["contract_json"] == content_before["contract_json"]
+                and content_after["identity"] == content_before["identity"])
+            content_artifact = {"schema": 1, "run_id": run_id, "install_root": str(install),
+                "measurement": "whole-file-data-v1", "before": content_before,
+                "after": content_after, "unchanged": unchanged}
+            (out / "runtime-content.json").write_text(json.dumps(content_artifact, indent=2) + "\n")
+            report["runtime_content"] = {"file": "runtime-content.json",
+                "sha256": sha256(out / "runtime-content.json"),
+                "content_sha256": content_before["identity"]["sha256"]}
+            if not unchanged:
+                raise ValueError("mounted native data changed during the owned run")
+        if args.trace_navigation:
+            report["navigation_trace_sha256"] = sha256(out / "navigation-trace.jsonl")
+        if (out / "sample-trace.jsonl").is_file():
+            report["sample_trace_sha256"] = sha256(out / "sample-trace.jsonl")
+        if session_error:
+            raise ValueError(session_error)
+        if provider_capture is not None:
+            provider_path = out / "provider-metadata.json"
+            if not relay.finished or not provider_path.is_file():
+                raise ValueError("provider acquisition requires completed metadata and accepted FINISH")
+            report["provider_metadata"] = {"file": provider_path.name, "sha256": sha256(provider_path)}
+        if not shots:
+            raise ValueError("native observation requires at least one complete guarded capture")
+        if (not (terminated or (relay and relay.finished)) or code not in (-signal.SIGTERM, 0)):
             raise ValueError("oracle exited early or required forced termination")
+        if relay and (not relay.ready or relay.pending or relay.completed_shots != set(shots)
+                or any(entry["status"] != "accepted" for entry in relay.commands)):
+            raise ValueError("relay commands/captures lack complete native admission proof")
+        context = oracle_context(out, args.correct_clock_precision)
+        trace_context = talk_trace_context(out, args.trace_talk)
+        report["talk_trace_context"] = trace_context
+        if args.trace_talk:
+            report["talk_trace_sha256"] = sha256(out / "talk-trace.jsonl")
+        sample_context, sample_observations = sample_trace_context(out, args.trace_samples)
+        report["sample_trace_context"] = sample_context
+        if args.trace_gameplay:
+            report["gameplay_trace_summary"] = gameplay_trace_summary(out)
+            report["gameplay_trace_sha256"] = sha256(out / "gameplay-trace.jsonl")
+        cursor_captures, font_windows = [], {}
+        if args.trace_gameplay:
+            report["balance_trace_summary"], _ = auxiliary_source_trace(out, "balance")
+            report["balance_trace_sha256"] = sha256(out / "balance-trace.jsonl")
+        if args.trace_cursor:
+            report["cursor_trace_summary"], cursor_captures = auxiliary_source_trace(out, "cursor")
+            report["cursor_trace_sha256"] = sha256(out / "cursor-trace.jsonl")
+            if len(cursor_captures) != len(shots):
+                raise ValueError("cursor ordered capture count does not match requested captures")
+        if args.trace_font:
+            report["font_trace_summary"], windows = auxiliary_source_trace(out, "font")
+            font_windows = {window["frame"]: window for window in windows}
+            if len(font_windows) != sum("font" in shot_observers[ms] for ms in shots) + 1 or 1 not in font_windows:
+                raise ValueError("font trace lacks its cold frame and exact capture requests")
+            report["font_trace_sha256"] = sha256(out / "font-trace.jsonl")
+        bootstrap_validator = None
+        if args.trace_bootstrap:
+            bootstrap_spec = importlib.util.spec_from_file_location(
+                "native_bootstrap", Path(__file__).with_name("native_bootstrap.py"))
+            bootstrap_validator = importlib.util.module_from_spec(bootstrap_spec)
+            bootstrap_spec.loader.exec_module(bootstrap_validator)
+            bootstrap_path = out / "bootstrap-trace.jsonl"
+            bootstrap_rows = [json.loads(line, object_pairs_hook=bootstrap_validator.no_duplicate_keys)
+                for line in bootstrap_path.read_text().splitlines()]
+            report["bootstrap_trace_summary"] = bootstrap_validator.validate_bootstrap_trace(bootstrap_rows)
+            report["bootstrap_trace_sha256"] = sha256(bootstrap_path)
+        if args.trace_bridge:
+            bridge_count = sum("scene" in shot_observers[ms] for ms in shots)
+            report["bridge_trace_summary"] = bridge_trace_summary(out, bridge_count)
+            report["bridge_trace_sha256"] = sha256(bridge_out / "session.jsonl")
+        if args.trace_samples:
+            if len(sample_observations) != len(shots):
+                raise ValueError("sample trace snapshot count does not match requested captures")
+        if args.correct_clock_precision:
+            report["clock_correction"] = {"log": "clock-correction.jsonl",
+                "sha256": sha256(out / "clock-correction.jsonl")}
         if not (out / "debug.log").is_file() or not (out / "input.tsv").is_file():
             raise ValueError("owned native log/input evidence is missing")
         process_log = (out / "process.log").read_text(errors="replace")
@@ -1840,43 +2152,75 @@ def main():
             raise ValueError("native input dispatch is missing, reordered or early")
         previous_frame = -1
         clock_receipts = {}
-        for ms in shots:
-            state_path, ppm = out / f"state-{ms}.json", out / f"sacred-{ms}.ppm"
-            state = json.loads(state_path.read_text())
-            if not isinstance(state, dict) or type(state.get("schema")) is not int or state["schema"] != 2 or state.get("valid") is not True or state.get("stable_roots") is not True or type(state.get("wanted_ms")) is not int or state["wanted_ms"] != ms:
-                raise ValueError(f"native checkpoint {ms} is missing, invalid or from another capture")
-            census, stats = state.get("item_census"), state.get("hero_raw_stats")
-            if state.get("qualified") is not True or not isinstance(census, dict) or census.get("complete") is not True:
-                raise ValueError(f"native checkpoint {ms} lacks a qualified complete item census")
-            if not isinstance(stats, dict) or any(type(stats.get(key)) is not int for key in ("level", "xp", "currency", "hp_cached", "hp_max", "hp_live")) or type(stats.get("alive_predicate")) is not bool:
-                raise ValueError(f"native checkpoint {ms} lacks typed live-HP/progression evidence")
-            if type(state.get("actual_ms")) is not int or state["actual_ms"] < ms or type(state.get("frame")) is not int or state["frame"] <= previous_frame:
-                raise ValueError(f"native checkpoint {ms} has an invalid presentation timeline")
-            counts = state.get("input")
-            if not isinstance(counts, dict) or any(type(counts.get(key)) is not int or counts[key] < 0 for key in ("completed_steps", "queued_events", "delivered_events")):
-                raise ValueError(f"native checkpoint {ms} lacks typed input delivery evidence")
-            required = sum(step["ms"] <= ms for step in steps)
-            due = sum(step["ms"] <= state["actual_ms"] for step in steps)
-            if not required <= counts["completed_steps"] <= due or counts["queued_events"] != counts["delivered_events"]:
-                raise ValueError(f"native checkpoint {ms} contains lost or undrained input")
+        final_captures, retirement_states = [], []
+        for index, ms in enumerate(shots):
+            capture, state = validate_capture(out, ms, steps, previous_frame, context,
+                sample_observations[index] if args.trace_samples else None,
+                observers=shot_observers[ms], enabled_observers=enabled_observers,
+                bridge_after_ms=args.bridge_after_ms)
+            validate_scene_capture_configuration(state, scene_config,
+                1 + sum("scene" in row["observers"] for row in final_captures))
+            if ((args.trace_talk and state.get("talk_trace") != trace_context)
+                    or (state.get("talk_trace") is not None and state["talk_trace"] != trace_context)):
+                raise ValueError("native capture lacks matching TALK observation scope")
+            evaluation = state.get("sample_evaluation")
+            if evaluation is not None and evaluation["scope"] != sample_context:
+                raise ValueError("native capture lacks matching sample observation scope")
+            validate_navigation_capture(state, args.trace_navigation)
+            validate_gameplay_capture(state, args.trace_gameplay)
+            validate_auxiliary_source_capture(state, "balance", args.trace_gameplay)
+            validate_auxiliary_source_capture(state, "cursor", args.trace_cursor)
+            if bootstrap_validator is not None:
+                bootstrap_validator.validate_bootstrap_snapshot(state, report["bootstrap_trace_summary"])
+            elif state.get("bootstrap_trace", {}).get("requested") is True:
+                raise ValueError("unrequested startup resolver observation")
+            if args.trace_cursor and state["cursor"] != cursor_captures[index]:
+                raise ValueError("cursor capture lacks its logged exact-frame source witness")
+            if "font" in shot_observers[ms]:
+                window = font_windows.get(state["frame"])
+                if (window is None or any(state["font"].get(key) != window.get(key)
+                        for key in ("first_serial", "last_serial", "capture_requested", "capture_fulfilled"))):
+                    raise ValueError("font capture lacks its logged exact-frame window")
+            if bind_runtime_inputs:
+                expected_provenance = {"run_id": run_id, "provenance_file": "run.json",
+                    "content_sha256": content_before["identity"]["sha256"],
+                    "settings_sha256": input_settings_sha256, "authority": "host_measured_inputs"}
+                if state.get("runtime_provenance") != expected_provenance:
+                    raise ValueError("native snapshot belongs to another measured input/run identity")
             previous_frame = state["frame"]
+            final_captures.append(capture)
             if args.frame_clock:
+                counts = state["input"]
                 clock_receipts[previous_frame] = (state["actual_ms"], counts["completed_steps"],
                                                  counts["queued_events"], counts["delivered_events"])
-            with Image.open(ppm) as image:
-                image.load()
-                if image.size != (1024, 768) or image.mode != "RGB":
-                    raise ValueError(f"native image {ms} has the wrong surface")
-                png = ppm.with_suffix(".png")
-                image.save(png)
-            report["captures"].append({"shot_ms": ms, "actual_ms": state["actual_ms"], "frame": state["frame"],
-                "image": png.name, "image_sha256": sha256(png), "state": state_path.name, "state_sha256": sha256(state_path)})
+            if validate_retained_lifecycles(state):
+                retirement_states.append(state)
+        if retirement_states:
+            if not args.trace_gameplay:
+                raise ValueError("retirement lacks its owning gameplay source trace")
+            with (out / "gameplay-trace.jsonl").open() as stream:
+                validate_retirement_source_joins(retirement_states, (json.loads(line) for line in stream))
         if args.frame_clock:
+            if not clock_receipts:
+                raise ValueError("frame-clock sampling requires at least one checkpoint")
             report["frame_clock"] = frame_clock_summary(out / "frame-clock.tsv", clock_receipts)
+        report["captures"] = final_captures
+        if provider_capture is not None:
+            metadata = relay_json(provider_path.read_text())
+            context44 = provider_config.get("kind") == "native-provider-context44-v1"
+            expected_kind = "owned-provider-context44-v1" if context44 else "owned-provider-metadata-v1"
+            if (len(final_captures) != 1 or metadata.get("capture") != final_captures[0] or
+                    metadata.get("pid") != process.pid or metadata.get("slot_bytes_read") != (44 if context44 else 20) or
+                    metadata.get("kind") != expected_kind or
+                    sha256(provider_path) != report["provider_metadata"]["sha256"]):
+                raise ValueError("provider metadata lacks the same owned final capture/process join")
         report["settings_sha256"] = sha256(out / "settings.cfg")
+        report["oracle_context"] = context
         report["complete"] = True
+        validate_observation_ledger(report, directory=out)
     except (OSError, ValueError, KeyError, TypeError) as error:
         failure = str(error)
+        report["complete"] = False
         report["error"] = failure
     (out / "run.json").write_text(json.dumps(report, indent=2) + "\n")
     if failure:

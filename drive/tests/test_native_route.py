@@ -1,3 +1,4 @@
+import copy
 import importlib.util
 import json
 import os
@@ -56,3 +57,76 @@ report = {'trusted': trusted.returncode, 'untrusted': untrusted.returncode,
             self.assertNotEqual(fixture["untrusted"], 0, "foreign X clients must not reach the route display")
             self.assertEqual(fixture["mode"], 0o600)
             self.assertFalse(Path(fixture["auth_filename"]).exists(), "remove the cookie after the session")
+
+
+class ClockContextTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.rows = [
+            {"event": "correction_installed", "corrected_oracle": True,
+             "original_file_mutated": False, "clock_epoch_changed": False,
+             "game_owned_targets": ["0x83d03d0", "0x83d03fc"],
+             "getter_jump_hex": "e901000000", "setter_jump_hex": "e902000000"},
+            {"event": "pause_set", "clock": 123456, "flag": 1, "clock_byte0": 1,
+             "now_bits": "0x41c1103c0b000000", "baseline_before_bits": "0x0000000000000000",
+             "baseline_after_bits": "0x41c1103c0b000000", "returned_or_cached_duration_bits": "0x00000000"},
+            {"event": "pause_get", "clock": 123456, "flag": 1, "clock_byte0": 1,
+             "now_bits": "0x41c1103c0b800000", "baseline_before_bits": "0x41c1103c0b000000",
+             "baseline_after_bits": "0x41c1103c0b800000", "returned_or_cached_duration_bits": "0x00000000"},
+            {"event": "correction_end", "sets": 1, "gets": 10, "clock": 123456},
+        ]
+
+    def write_log(self, rows):
+        (self.root / "clock-correction.jsonl").write_text(
+            "".join(json.dumps(row) + "\n" for row in rows))
+
+    def test_unmodified_default_cannot_become_corrected(self):
+        context = route.oracle_context(self.root, False)
+        self.assertFalse(context["corrected_oracle"])
+        self.assertFalse(context["clock_precision_requested"])
+        self.assertEqual(context["mode"], "unmodified")
+        self.write_log(self.rows)
+        with self.assertRaises(ValueError):
+            route.oracle_context(self.root, False)
+
+    def test_stale_preload_without_installation_is_refused(self):
+        with self.assertRaises(ValueError):
+            route.oracle_context(self.root, True)
+        self.write_log(self.rows[1:])
+        with self.assertRaises(ValueError):
+            route.oracle_context(self.root, True)
+
+    def test_incomplete_shutdown_is_refused(self):
+        self.write_log(self.rows[:-1])
+        with self.assertRaises(ValueError):
+            route.oracle_context(self.root, True)
+
+    def test_only_complete_scoped_active_correction_is_admitted(self):
+        self.write_log(self.rows)
+        context = route.oracle_context(self.root, True)
+        self.assertTrue(context["corrected_oracle"])
+        self.assertTrue(context["clock_precision_requested"])
+        self.assertEqual(context["mode"], "corrected-clock-precision")
+        self.assertFalse(context["original_file_mutated"])
+        self.assertFalse(context["clock_epoch_changed"])
+        self.assertEqual(context["game_owned_targets"], ["0x83d03d0", "0x83d03fc"])
+
+    def test_wrong_scope_instance_or_inactive_counters_are_refused(self):
+        changes = ((0, "game_owned_targets", ["0x83d0401"]),
+                   (0, "original_file_mutated", True), (0, "clock_epoch_changed", True),
+                   (0, "corrected_oracle", False), (0, "getter_jump_hex", "9001000000"),
+                   (1, "clock", 123457), (3, "sets", 0), (3, "gets", 0))
+        for index, key, value in changes:
+            with self.subTest(key=key, value=value):
+                rows = copy.deepcopy(self.rows)
+                rows[index][key] = value
+                self.write_log(rows)
+                with self.assertRaises(ValueError):
+                    route.oracle_context(self.root, True)
+
+    def test_malformed_log_is_refused(self):
+        (self.root / "clock-correction.jsonl").write_text("{unfinished\n")
+        with self.assertRaises(ValueError):
+            route.oracle_context(self.root, True)

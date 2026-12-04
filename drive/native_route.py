@@ -160,6 +160,7 @@ def main():
     environment = {key: value for key, value in os.environ.items() if not key.startswith(("SACRED_", "XSHIM_"))}
     environment.pop("LD_PRELOAD", None)
     environment.pop("SDL_VIDEODRIVER", None)
+    environment.pop("XAUTHORITY", None)
     environment.update(HOME=str(home), TMPDIR=str(private_tmp), LC_ALL="C", TZ="UTC",
         SACRED_ORACLE_HOME=str(home), SACRED_ROUTE_DIR=str(out), SACRED_SHOT_DIR=str(out),
         SACRED_PRELOAD=":".join(str(path) for path in libraries),
@@ -173,8 +174,12 @@ def main():
     # Wait for the actual exec'd game, not an xvfb-run shell that can exit
     # on SIGTERM before Sacred finishes saving preferences and closing logs.
     with (out / "xserver.log").open("wb") as xlog, (out / "process.log").open("wb") as log:
+        protocol = b"MIT-MAGIC-COOKIE-1"
+        xauthority = private_tmp / "Xauthority"
+        with os.fdopen(os.open(xauthority, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as authority:
+            authority.write(b"\xff\xff\x00\x00\x00\x00\x00\x12" + protocol + b"\x00\x10" + os.urandom(16))
         display_read, display_write = os.pipe()
-        server = subprocess.Popen(["Xvfb", "-displayfd", str(display_write), "-screen", "0", "1024x768x24", "-nolisten", "tcp"],
+        server = subprocess.Popen(["Xvfb", "-displayfd", str(display_write), "-screen", "0", "1024x768x24", "-nolisten", "tcp", "-auth", str(xauthority)],
             env=environment, stdout=xlog, stderr=subprocess.STDOUT, pass_fds=(display_write,), start_new_session=True)
         os.close(display_write)
         try:
@@ -183,7 +188,7 @@ def main():
             display = os.read(display_read, 64).decode("ascii").strip()
             if not display.isdigit():
                 raise ValueError("owned Xvfb returned an invalid display")
-            environment["DISPLAY"] = ":" + display
+            environment.update(DISPLAY=":" + display, XAUTHORITY=str(xauthority))
             process = subprocess.Popen(command, env=environment, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             try:
                 process.wait(timeout=args.duration)
@@ -206,6 +211,7 @@ def main():
             except subprocess.TimeoutExpired:
                 os.killpg(server.pid, signal.SIGKILL)
                 server.wait()
+            xauthority.unlink()
     profile_out = home / ".lgp" / "sacred"
     for name in ("debug.log", "settings.cfg", "backtrace.txt"):
         source = profile_out / name

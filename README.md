@@ -121,6 +121,9 @@ This is one of three repositories:
 - [research](https://github.com/openheilig/research) — what the formats are, and how each finding was
   established.
 
+See [where work belongs](https://github.com/openheilig/research#where-work-belongs)
+for the publication workflow and what stays in local evidence storage.
+
 ## Licence
 
 MIT — see [LICENSE](LICENSE). Covers this source only; it grants no rights in

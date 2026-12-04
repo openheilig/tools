@@ -62,6 +62,14 @@ Godot script and a sibling engine checkout. The optional writer probe also
 requires an explicit `OPENHEILIG_WRITER_WORKSPACE` containing its bound inputs
 and output.
 
+The chest, selector, and provider wrappers default to preflight, not
+retail execution. Run each wrapper with `--help` for its explicit workspace,
+local policy and evidence inputs. Chest and provider capture require a trusted
+local consolidated gate and the owned content measurer; selector capture
+requires an explicit set of comparison files and an SDL probe source.
+Requalify inputs against the public drivers before requesting execution;
+do not reuse old permits or consumed claims.
+
 The observed bounded reference uses declared routes, not historical Skip Tutorial:
 
 ```sh

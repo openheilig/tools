@@ -5,14 +5,15 @@ parsers, binary-analysis helpers, parity gates, harnesses and shims.
 
 The project uses the `LD_PRELOAD` shims to drive the retail game.
 
-All of them operate on a Sacred Gold install you already own. None of them
-contain or redistribute game data.
+Retail readers need files from an install you own. Synthetic tests and the
+recovery tools can run without launching the game. No game data is bundled.
 
-Public development tools, not a bundled retail runtime or a completed 1:1
-verification system. The [source update notes](SOURCE-UPDATE.md) distinguish
-reusable explicit-input tools from private capture infrastructure excluded from
-this update. The engine's [current status](https://github.com/openheilig/engine/blob/main/docs/development-status.md)
-describes the playable source snapshot and its remaining limits.
+The December 5 documentation snapshot covers the capture relay, guarded capture wrappers and
+hash-checked recovery utilities. Run inputs, captures and machine-specific
+storage settings stay private. The [November 18 notes](SOURCE-UPDATE.md)
+describe that earlier update. [drive/](drive/) documents the current capture interface.
+The [findings-log checker](parity/log_check.py) validates new research entries and
+reports the pinned legacy exceptions.
 
 Historical capture/patch/profiling drivers can launch, terminate or mutate local
 processes/files. Read their headers first; this source update does not
@@ -36,8 +37,8 @@ and explicit-input readers. The engine's
 [development status](https://github.com/openheilig/engine/blob/main/docs/development-status.md)
 owns component results, playable coverage and performance limits; the
 [research findings](https://github.com/openheilig/research) own provenance.
-Its README distinguishes [unpublished local development](https://github.com/openheilig/engine#unpublished-local-development)
-from the public snapshot.
+Use the [engine's next priorities](https://github.com/openheilig/engine#next-priorities)
+for work order. A successful tool run establishes only the result it measured.
 
 Full-campaign coverage, platform support and native qualification remain separate
 work. Tool and test counts do not imply an overall completion percentage.

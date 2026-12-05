@@ -73,9 +73,9 @@ and is not a reproduction of it. It is a readability aid, not a finding.
 `FindStr` -> `BalanceMap` -> `Consumers` is the chain that turned the balance
 table into a map of the combat code, and it generalises: any subsystem
 configured by a named key table can be entered the same way. See
-[research/engine/combat-formulas.md](../../../research/engine/combat-formulas.md)
+[research/engine/combat-formulas.md](https://github.com/openheilig/research/blob/main/engine/combat-formulas.md)
 for what it produced and
-[research/formats/generated/balance-globals.tsv](../../../research/formats/generated/balance-globals.tsv)
+[research/formats/generated/balance-globals.tsv](https://github.com/openheilig/research/blob/main/formats/generated/balance-globals.tsv)
 for the table.
 
 The check on `BalanceMap`'s output is not an assertion, it is arithmetic: every

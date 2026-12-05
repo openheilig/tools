@@ -3,6 +3,10 @@
 This update contains authored tool source, not game data, captures, dumps,
 decompiler output, analysis databases or a bundled retail runtime.
 
+This is the November 18 inventory. For later additions see the
+[capture relay and wrappers](drive/), [workflow helpers](binary/README.md#local-workflow-helpers)
+and [evidence recovery utilities](system/).
+
 ## Included additions
 
 - `binary/decompile_audit.py`: deterministic text-availability and diagnostic

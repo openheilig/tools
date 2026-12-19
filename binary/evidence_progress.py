@@ -10,6 +10,8 @@ import re
 import sqlite3
 import sys
 
+import research_corpus
+
 ROOT = Path(__file__).resolve().parents[2]
 REF = ROOT.parents[1] / 'tmp/workflow-reference-20261016'
 DB = REF / 'native.sqlite'
@@ -91,8 +93,38 @@ def admit(row):
                 f'{key}: parity receipt mismatch')
 
 
+def primary_claims(claims):
+    # Different studies can cover disjoint branches. Never add their levels or byte spans.
+    def rank(row):
+        return (row['level'] if row['scope'] == 'function' else 1,
+                row['review'] == 'reviewed', row['scope'] == 'function', row['level'])
+
+    primary = {}
+    for address, _, row in claims:
+        if address not in primary or rank(row) > rank(primary[address]):
+            primary[address] = row
+    return primary
+
+
 def inventory():
     semantics = json.loads((ROOT / 'research/engine/semantics.json').read_text())
+    require(set(semantics['assessments']) == {p.name for p in (ROOT / 'research/engine').glob('assessments-*.json')},
+            'missing or unregistered assessment file')
+    claims = [(int(r['address'], 16), 'semantics.json', r) for r in semantics['records']]
+    for family in semantics.get('assessments', []):
+        path = ROOT / 'research/engine' / family
+        require(path.parent == ROOT / 'research/engine' and path.name.startswith('assessments-'), 'invalid assessment source')
+        additions = json.loads(path.read_text())['records']
+        require(all(r['locator'].strip() for r in additions), f'missing evidence locator: {family}')
+        semantics['records'].extend(additions)
+        claims.extend((int(r['address'], 16), family, r) for r in additions)
+    for addr, study, locator, level, system, title in research_corpus.dispositions(ROOT / 'research'):
+        require(system in SYSTEMS and title.strip(), f'invalid citation review {addr:#x}')
+        if level:
+            claims.append((addr, 'citation-review.tsv', dict(
+                address=f'0x{addr:08x}', scope='branch', level=level, review='inferred', system=system,
+                spec='research/' + study, locator=locator, title=title, evidence=None, behaviours=[])))
+    require(len({(a, family) for a, family, _ in claims}) == len(claims), 'duplicate owner within a study')
     engine = json.loads((ROOT / 'engine/docs/behaviours.json').read_text())
     versions = [semantics['version'], engine['version']]
     require(all(type(v) is int and v > 0 for v in versions), 'invalid inventory version')
@@ -107,19 +139,18 @@ def inventory():
             require(name.startswith(('engine/', 'research/')) and path.is_relative_to(ROOT / name.split('/')[0]) and path.is_file(), f'invalid evidence: {name}')
             files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     behaviours = {row['id']: row for row in engine['records']}
-    specs = {int(row['address'], 16): row for row in semantics['records']}
     topics = {row['id']: row for row in semantics['topics']}
-    require(len(behaviours) == len(engine['records']) and len(specs) == len(semantics['records']) and len(topics) == len(semantics['topics']), 'duplicate inventory identity')
+    require(len(behaviours) == len(engine['records']) and len(topics) == len(semantics['topics']), 'duplicate inventory identity')
     require({r['system'] for r in behaviours.values()} == set(SYSTEMS), 'missing subsystem')
     require({r['kind'] for r in topics.values()} == set(KINDS), 'missing semantic category')
     for row in behaviours.values():
         admit(row)
-    for addr, row in specs.items():
+    for addr, _, row in claims:
         level = row['level']
         require(row['scope'] in ('branch', 'function'), f'{addr:#x}: missing semantic scope')
         require(type(level) is int and 1 <= level <= 5 and (level < 4 or row['evidence'] and row['evidence'] != row['spec']), f'{addr:#x}: missing independent evidence')
         require(set(row['behaviours']) <= behaviours.keys() and len(set(row['behaviours'])) == len(row['behaviours']), f'{addr:#x}: invalid behaviour links')
-    return versions, behaviours, specs, topics, files
+    return versions, behaviours, claims, topics, files
 
 
 def exclusion(name, size, role):
@@ -170,6 +201,8 @@ def leads(native):
 
 
 TABLES = {
+    **research_corpus.SCHEMA,
+    'progress_claim': 'address INTEGER,study TEXT,scope TEXT,level INTEGER,review TEXT,record TEXT,PRIMARY KEY(address,study)',
     'progress_owner': 'build TEXT,address INTEGER PRIMARY KEY,bytes INTEGER,excluded TEXT,system TEXT,level INTEGER,review TEXT,spec TEXT',
     'progress_behaviour': 'id TEXT PRIMARY KEY,system TEXT,level INTEGER,review TEXT,mode TEXT,record TEXT',
     'progress_link': 'address INTEGER,behaviour TEXT,PRIMARY KEY(address,behaviour)',
@@ -182,13 +215,31 @@ TABLES = {
 
 
 def collect(db):
-    versions, behaviours, specs, topics, files = inventory()
+    versions, behaviours, claims, topics, files = inventory()
+    specs = primary_claims(claims)
     sha, native = owners(db, specs)
-    links = sorted((addr, key) for addr, spec in specs.items() for key in spec['behaviours'])
+    links = sorted({(addr, key) for addr, _, spec in claims for key in spec['behaviours']})
     tables = dict(progress_owner=list(native.values()), progress_link=links,
+                  progress_claim=sorted((a, f, r['scope'], r['level'], r['review'], encode(r)) for a, f, r in claims),
                   progress_behaviour=sorted((k, b['system'], b['level'], b['review'], b['mode'], encode(b)) for k, b in behaviours.items()),
                   progress_topic=sorted((k, t['kind'], t['system'], encode(t)) for k, t in topics.items()),
                   progress_file=sorted(files.items()), progress_lead=sorted(leads(native)))
+    documents, corpus = research_corpus.classify(ROOT / 'research', native)
+    tables.update(documents)
+    tables['progress_native'] = list(db.execute('''SELECT f.build,f.address,e.source_form,e.role,f.availability
+        FROM functions f JOIN recovered.effective e USING(build,address)
+        WHERE f.variant='original' ORDER BY f.build,f.address'''))
+    builds = Counter(row[0] for row in tables['progress_native'])
+    require(builds == dict(db.execute('SELECT build,records FROM builds')) and sum(builds.values()) == 74592,
+            'effective owner coverage mismatch')
+    corpus['builds'] = builds
+    corpus['owners'] = len(specs)
+    corpus['claims'] = len(claims)
+    examined = specs.keys() | {r[0] for r in tables['progress_disposition']}
+    exact = {r[3] for r in tables['progress_citation'] if r[4] == 'start' and not native[r[3]][3]}
+    corpus['exact'] = len(exact)
+    corpus['pending'] = len(exact - examined)
+    corpus['branches'] = Counter(f"S{r['level']}" for _, _, r in claims if r['scope'] == 'branch')
     groups = {}
     for system in ['all', *SYSTEMS, 'unmapped']:
         functions = [r for r in native.values() if not r[3] and system in ('all', r[4])]
@@ -209,7 +260,7 @@ def collect(db):
         [('queue', u['id'], u['status'], encode(u['evidence'])) for u in queue['units']] +
         [('scenario', s['name'], 'repeat only', encode(s)) for s in scenarios] +
         [('regression', r['id'], r['status'], encode(r)) for r in regressions])
-    snapshot = dict(version=versions, date=str(date.today()), groups=groups,
+    snapshot = dict(version=versions, date=str(date.today()), groups=groups, corpus=corpus,
                     cohort=[digest([sha, [(a, r[2:5]) for a, r in native.items()], sorted(topics)]),
                             digest(sorted((k, b['system'], b['title']) for k, b in behaviours.items()))],
                     exclusions=Counter(r[3] for r in native.values() if r[3]),
@@ -298,13 +349,39 @@ def dashboard(entries):
     def describe(counts):
         return ', '.join(f'{key}: {value:,}' for key, value in sorted(counts.items()))
 
-    lines += ['', f"**{groups['unmapped']['S']['total']:,} eligible owners have not been assessed beyond recovery.** "
+    if 'corpus' in current:
+        c = current['corpus']
+        lines += ['', '### Research corpus', '',
+                  f"**{c['documents']:,} research files · {c['units']['finding']:,} findings · "
+                  f"{sum(c['builds'].values()):,} original records in {len(c['builds'])} builds.** "
+                  'Only explicit assessments contribute to S levels. The index includes negative and superseded results.',
+                  '', f"**{c['claims']} positive assessments across {c['owners']} distinct Linux owners.** "
+                  'Each owner contributes its bytes once. Branch assessments by scope, including overlapping studies: '
+                  + describe(c['branches']) + '.',
+                  '', f"Of {c['exact']} eligible exact-start candidates, {c['pending']} await triage. "
+                  f"[Citation review](engine/citation-review.tsv) withheld credit for {c['withheld']} ambiguous or negative leads. "
+                  'Interior references alone do not qualify.',
+                  '', 'Inferred finding categories (one per log entry): ' + describe(c['conclusions']) + '.',
+                  '', '<details><summary>Source families, research units and overlapping signals</summary>', '',
+                  'Source files: ' + describe(c['families']) + '.',
+                  '', 'Indexed units: ' + describe(c['units']) + '.',
+                  '', f"{c['references']:,} references to log IDs. Finding signals (overlapping, not verdicts): " + describe(c['signals']) + '.',
+                  '', f"**{c['used']} opcodes occur in the static records.** The 116 combined readings include unused opcodes. "
+                  'Compiler names and later proposed readings are indexed separately.',
+                  '', f"Balance keys: {c['balance']['both']} with file offset and global, "
+                  f"{c['balance']['offset_only']} offset only, {c['balance']['global_only']} global only.",
+                  '', 'Finding topics (overlapping): ' + describe(c['domains']) + '.',
+                  '', '</details>',
+                  '', f"Code references: {describe(c['matches'])}. {c['candidates']:,} distinct candidate Linux owners. "
+                  'An address inside a span is not an entry point or proof that the builds match.',
+                  '', 'See [classification rules](engine/progress-method.md#corpus-classification) and the [findings log](log/README.md).']
+    lines += ['', f"**{groups['unmapped']['S']['total']:,} eligible owners have no credit beyond recovery.** "
               'An S4 or S5 count of zero means no whole-function evidence at that level in this inventory, not zero research.',
               '', 'Original Linux owners only. Other builds and supplements do not add gameplay units. '
               'Excluded: ' + describe(current['exclusions']) + '.',
               '', 'Indexed examples, not exhaustive totals: ' + describe(current['topics']) + '.',
-              '', 'Branch-only evidence (no whole-function credit above S1): ' + (describe(current['branches']) or 'none') + '.',
-              '', f"{current['links']} explicit function-to-behaviour links; {current['leads']} address mentions for review. "
+              '', 'Owners graded from branch evidence only (capped at S1): ' + (describe(current['branches']) or 'none') + '.',
+              '', f"{current['links']} explicit function-to-behaviour links. "
               'Evidence modes: ' + describe(current['modes']) + '.',
               '', f"Documented differences: **{current['differences']}**. Context only (no automatic credit): " + describe(current['contexts']) + '.',
               '', '### Subsystem coverage', '',
@@ -376,14 +453,32 @@ def gaps():
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('sync', 'check', 'gaps'))
+    parser.add_argument('action', choices=('sync', 'check', 'gaps', 'corpus'))
+    parser.add_argument('--owner', type=lambda s: int(s, 0), help='show all candidate references for this Linux owner')
+    parser.add_argument('--finding', help='show one finding, including suffixes such as 0b')
     try:
-        action = parser.parse_args().action
+        args = parser.parse_args()
+        action = args.action
         entries = sync(action == 'sync')
         print('Evidence:', entries[-1]['digest'][:12], 'snapshots:', len(entries))
         if action == 'check':
             check_dashboard(entries)
         if action == 'gaps':
             gaps()
+        if action == 'corpus':
+            with sqlite3.connect(DB.as_uri() + '?mode=ro', uri=True) as db:
+                if args.owner is not None or args.finding:
+                    result = db.execute('''SELECT u.path,u.locator,coalesce(f.classification,u.kind),u.label,u.systems,u.signals,
+                        group_concat(printf('0x%08x',c.reference) || ':' || c.match)
+                        FROM progress_unit u LEFT JOIN progress_citation c USING(path,locator)
+                        LEFT JOIN progress_finding f ON u.kind='finding' AND f.line=cast(u.locator AS INTEGER)
+                        WHERE (? IS NULL OR c.candidate=?) AND
+                        (? IS NULL OR f.id=?)
+                        GROUP BY u.path,u.locator ORDER BY u.path,cast(u.locator AS INTEGER)''',
+                        (args.owner, args.owner, args.finding, args.finding))
+                else:
+                    result = db.execute('SELECT path,kind,units FROM progress_document ORDER BY path')
+                for row in result:
+                    print(*row, sep=chr(9))
     except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
         sys.exit(f'Progress refused: {error}')

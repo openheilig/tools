@@ -302,7 +302,10 @@ def render_chart(out_png, out_svg, metrics):
         def counts(axis, start, end):
             data = groups[axis]
             return '   ·   '.join(f"{axis}{n}+: {data['supported'][n]:,}/{data['total']:,}" for n in range(start, end))
-        semantic_note = counts('S', 3, 6) + f"   ·   {groups['S']['supported'][1]:,} assessed; branch findings shown separately in the report"
+        corpus = snapshot.get('corpus')
+        semantic_note = counts('S', 3, 6) + f"   ·   {groups['S']['supported'][1]:,} assessed"
+        if corpus:
+            semantic_note += f"   ·   {corpus['units']['finding']:,} findings indexed across {corpus['documents']} research files"
         implementation_note = counts('I', 2, 5) + "   ·   catalogued behaviours only"
         parity_note = counts('I', 5, 6) + '   ·   ' + metrics['gates']
     sections = [

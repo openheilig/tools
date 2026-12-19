@@ -47,6 +47,13 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn('| all | +0 | +0 | +0 | +0 | +1 | +0 |', report)
         self.assertIn('First baseline', ep.dashboard([snapshot(0)]))
 
+    def test_overlapping_studies_count_an_owner_once(self):
+        branch = dict(scope='branch', level=5, review='reviewed')
+        function = dict(scope='function', level=2, review='reviewed')
+        claims = [(1, 'a', branch), (1, 'b', function), (2, 'c', branch)]
+        self.assertEqual(ep.primary_claims(claims), {1: function, 2: branch})
+        self.assertEqual(ep.primary_claims(reversed(claims)), {1: function, 2: branch})
+
     def test_denominator_change_requires_version(self):
         first = dict(version=[1, 1], cohort=['functions', 'behaviours'], digest='old')
         changed = dict(first, cohort=['functions', 'new'], digest='new')

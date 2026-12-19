@@ -176,6 +176,22 @@ finding candidate, never semantic credit. `progress_context` stores queue
 evidence and repeat scenarios separately from qualified observations.
 `progress_topic` indexes examples, not exhaustive counts.
 
+`python3 -B binary/evidence_progress.py corpus` lists the research inputs
+and their unit counts. Use `corpus --finding 1499` for a finding or
+`corpus --owner 0x08283856` for candidate source references. In the private
+index, join `progress_document` to `progress_unit` by path and to
+`progress_citation` by `(path,locator)`. `progress_native` uses `(build,address)`
+for all original records. `progress_finding` preserves the ID and inferred
+category, `progress_reference` indexes mentions of earlier findings, and
+`progress_opcode` joins static record frequencies to compiler names, later
+readings and handlers. `progress_balance` joins both key maps and the
+global-consumer census, leaving unknown offsets or globals null.
+`progress_claim` keeps overlapping studies separate. `progress_disposition`
+records the exact-start triage, including withheld credit. For the findings
+log its locator is a finding ID, not a physical line.
+Only the assessed subset of `progress_owner`
+carries explicit semantic grades. See the [classification rules](../../research/engine/progress-method.md#corpus-classification).
+
 ## RE progress dashboard
 
 The sibling checkout's `research/progress.md` separates recovery, identity,

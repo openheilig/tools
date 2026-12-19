@@ -12,7 +12,7 @@ import stat
 import subprocess
 import tempfile
 
-from restore_cold_unit import require
+from restore_cold_unit import require, require_space, require_storage
 
 WORKSPACE = Path(__file__).resolve().parents[4]
 NAMES = ('walk.trace', 'startscene.trace')
@@ -51,12 +51,14 @@ def restore(record, destination):
         verify(destination, record)
         return destination
     require(destination.parent.is_dir(), 'trace parent must already exist')
+    archive = require_storage(Path(record['NAS_path']))
+    require_space(destination.parent, record['bytes'])
     temporary = None
     try:
         digest, size = hashlib.sha256(), 0
         with tempfile.NamedTemporaryFile(prefix='.gpu-restore-', dir=destination.parent, delete=False) as output:
             temporary = Path(output.name)
-            with Path(record['NAS_path']).open('rb') as source:
+            with archive.open('rb') as source:
                 while chunk := source.read(1024 * 1024):
                     size += len(chunk)
                     require(size <= record['bytes'], 'NAS trace exceeds expected size')
@@ -85,6 +87,7 @@ def main():
     args = parser.parse_args()
     try:
         record = json.loads(args.manifest.read_text())['files'][args.name]
+        require(Path(record['source']).name == args.name, 'manifest names a different trace')
         destination = restore(record, Path(record['source']))
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, 'GPU trace restore: ' + str(error) + '\n')

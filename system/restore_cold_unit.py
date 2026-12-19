@@ -22,6 +22,53 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
+def require_space(parent, size):
+    while not parent.exists():
+        parent = parent.parent
+    require(shutil.disk_usage(parent).free >= size + (4 << 30), 'insufficient staging space plus 4 GiB reserve')
+
+
+NAS = Path('/mnt/nas-projects')
+STORE = NAS / 'Code/openheilig/.openheilig-cold-units'
+
+
+def storage_path(path):
+    require(path.is_absolute() and '..' not in path.parts, 'noncanonical storage path')
+    if not path.is_relative_to(NAS):
+        require(path.resolve() == path, 'linked archive')
+        return path
+    require(path.is_relative_to(STORE), 'outside private cold store')
+    if not NAS.is_symlink():
+        require(os.path.ismount(NAS) and path.resolve() == path, 'NAS not mounted or linked')
+        return path
+    # Only the root-owned desktop alias may redirect. Never auto-mount or
+    # fall back to a local directory when the SMB session disappears.
+    from nas_projects_session import PROJECT_PATH, project_ready
+    project = Path(PROJECT_PATH)
+    mount = Path(f'/run/user/{os.getuid()}/gvfs')
+    require(NAS.lstat().st_uid == 0 and NAS.readlink() == project and project.is_relative_to(mount),
+            'unexpected NAS alias')
+    with open('/proc/self/mountinfo') as stream:
+        require(any(line.split()[4] == str(mount) and ' - fuse.gvfsd-fuse ' in line
+                    for line in stream), 'GVfs not mounted')
+    require(project_ready(), 'configured SMB share unavailable')
+    target = project / path.relative_to(NAS)
+    device = mount.stat().st_dev
+    current = mount
+    for part in target.relative_to(mount).parts:
+        current /= part
+        info = current.lstat()
+        require(not stat.S_ISLNK(info.st_mode) and info.st_dev == device and not current.is_mount(),
+                'linked or foreign NAS component')
+    return target
+
+
+def require_storage(path):
+    target = storage_path(path)
+    require(target.is_file(), 'missing or linked archive')
+    return target
+
+
 def verify(directory, records):
     require(not directory.is_symlink() and directory.is_dir(), 'nonregular cache directory')
     require({p.name for p in directory.iterdir()} == set(records), 'cache file set differs')
@@ -54,6 +101,7 @@ def load_manifest(manifest_path):
 def restore(manifest_path, cache_root):
     manifest = load_manifest(manifest_path)
     unit, records = manifest['unit'], manifest['files']
+    require(cache_root.absolute() == cache_root.resolve(), 'noncanonical cache root')
     cache_root = cache_root.resolve()
     allowed = Path(__file__).resolve().parents[4] / 'tmp/workflow-reference-20261016'
     require(cache_root.is_relative_to(allowed) and cache_root != allowed, 'cache must stay inside private workflow scratch')
@@ -65,6 +113,8 @@ def restore(manifest_path, cache_root):
     archive = Path(manifest['archive'])
     require(re.fullmatch(r'[0-9a-f]{64}', manifest['archive_sha256']), 'invalid archive digest')
     require(type(manifest['archive_bytes']) is int and manifest['archive_bytes'] > 0, 'invalid archive length')
+    archive = require_storage(archive)
+    require_space(cache_root, manifest['archive_bytes'] + sum(r['bytes'] + 4096 for r in records.values()))
     cache_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.cold-restore-', dir=cache_root) as temporary:
         staging = Path(temporary)
@@ -114,7 +164,9 @@ def restore(manifest_path, cache_root):
         os.chmod(restored, manifest['directory_mode'])
         os.utime(restored, ns=(manifest['directory_mtime_ns'], manifest['directory_mtime_ns']))
         require(not destination.exists() and not destination.is_symlink(), 'cache appeared during restoration')
-        restored.rename(destination)
+        published = subprocess.run(['/usr/bin/mv', '--no-copy', '--update=none-fail', '-T',
+                                    str(restored), str(destination)], capture_output=True, text=True)
+        require(published.returncode == 0, 'cache publication refused: ' + published.stderr.strip())
     return destination
 
 
@@ -133,9 +185,10 @@ def restore_original(manifest_path, cache_root):
         return original
     require(original.parent.is_dir(), 'original parent must already exist')
     cached = restore(manifest_path, cache_root)
+    require_space(original.parent, sum(r['bytes'] + 4096 for r in manifest['files'].values()))
     with tempfile.TemporaryDirectory(prefix='.cold-publish-', dir=original.parent) as temporary:
         staged = Path(temporary) / manifest['unit']
-        shutil.copytree(cached, staged)
+        subprocess.run(['/usr/bin/cp', '--reflink=auto', '-a', '--', str(cached), str(staged)], check=True)
         verify(staged, manifest['files'])
         os.chmod(staged, manifest['directory_mode'])
         os.utime(staged, ns=(manifest['directory_mtime_ns'], manifest['directory_mtime_ns']))
@@ -157,7 +210,7 @@ def main():
     try:
         destination = (restore_original(args.manifest, args.cache_root) if args.original_path
                        else restore(args.manifest, args.cache_root))
-    except (OSError, ValueError, KeyError, TypeError, tarfile.TarError) as error:
+    except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.SubprocessError) as error:
         parser.exit(1, 'cold-restore: ' + str(error) + '\n')
     print(json.dumps({'restored': str(destination), 'source_admitted': False, 'original_evidence_modified': False}))
 

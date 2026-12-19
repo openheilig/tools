@@ -55,6 +55,13 @@ class RestoreTraceTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ['NAS-walk.trace', 'manifest.json'])
 
+    def test_manifest_cannot_restore_under_a_different_trace_name(self):
+        other = self.root / 'startscene.trace'
+        self.record['source'] = str(other)
+        self.manifest.write_text(json.dumps({'files': {'walk.trace': self.record}}))
+        self.assertNotEqual(self.restore().returncode, 0)
+        self.assertFalse(other.exists())
+
     def test_existing_trace_symlink_is_refused_without_following_it(self):
         self.target.symlink_to(self.nas)
         self.assertNotEqual(self.restore().returncode, 0)

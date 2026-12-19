@@ -1,5 +1,11 @@
 # Development source update — 2026-11-18
 
+This is the November publication inventory. For the December 19 private
+worktree see [native relations](binary/README.md#private-relations) and the
+[schema-29 catalogue](formats/README.md#offline-retail-catalogue). Neither
+database is a distribution input. The [local sibling update](../../../../tools/SOURCE-UPDATE.md)
+tracks the dashboard generator separately.
+
 This update contains authored tool source, not game data, captures, dumps,
 decompiler output, analysis databases or a bundled retail runtime.
 

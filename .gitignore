@@ -16,6 +16,8 @@
 !.gitignore
 !LICENSE
 !*.py
+!formats/retail_catalogue.sql
+!formats/retail_links.sql
 !*.java
 !*.sh
 !*.c

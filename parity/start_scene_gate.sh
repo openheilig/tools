@@ -43,8 +43,8 @@
 # png_delta.py dies on a size mismatch and this script propagates that.
 set -u
 
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-DELTA="$ROOT/analysis/tools/parity/png_delta.py"
+TOOLS=$(cd -P "$(dirname "$0")/.." && pwd) || exit 1
+DELTA="$TOOLS/parity/png_delta.py"
 BASE="$(dirname "$0")/start-scene-baseline.tsv"
 TOL=0.10                     # pp of regression tolerated before FAIL
 GATES=world                  # which band decides the verdict
@@ -61,12 +61,12 @@ crop_of() {
 
 DIR="${1:-}"
 if [ -z "$DIR" ]; then
-	DIR=/tmp/drive-startgate
+	label=${GATE_LABEL:-startgate}
 	echo "# driving a fresh pair (menu route: new)"
-	DRIVE_RETAIL_PRELUDE="$(sh "$ROOT/analysis/tools/drive/menu.sh" new)" \
-	DRIVE_RETAIL_OFFSET=$(sh "$ROOT/analysis/tools/drive/menu.sh" new --ready) \
-	sh "$ROOT/analysis/tools/drive/session.sh" startgate "" 4000 20 >/dev/null 2>&1
-	DIR=/tmp/drive-startgate
+	DRIVE_RETAIL_PRELUDE="$(sh "$TOOLS/drive/menu.sh" new)" \
+	DRIVE_RETAIL_OFFSET=$(sh "$TOOLS/drive/menu.sh" new --ready) \
+	sh "$TOOLS/drive/session.sh" "$label" "" 4000 20 >/dev/null || exit 1
+	DIR="$TOOLS/../../workflow-reference-20261016/drive-$label"
 fi
 
 R="$DIR/retail-4000.png"

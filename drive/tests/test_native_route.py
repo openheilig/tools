@@ -12,6 +12,7 @@ from unittest.mock import patch
 from PIL import Image
 
 MODULE = Path(__file__).resolve().parents[1] / "native_route.py"
+SCRATCH = MODULE.parents[4] / "tmp/workflow-reference-20261016"
 spec = importlib.util.spec_from_file_location("native_route", MODULE)
 route = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(route)
@@ -20,7 +21,7 @@ spec.loader.exec_module(route)
 @unittest.skipUnless(shutil.which("Xvfb") and shutil.which("xdpyinfo"), "requires Xvfb and xdpyinfo")
 class OwnedDisplayTests(unittest.TestCase):
     def test_real_owned_display_rejects_clients_without_its_cookie(self):
-        with tempfile.TemporaryDirectory(dir=MODULE.parents[3]) as tmp:
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
             root = Path(tmp)
             install = root / "fixture-install"
             install.mkdir()
@@ -48,12 +49,20 @@ report = {'trusted': trusted.returncode, 'untrusted': untrusted.returncode,
             input_file = root / "input"
             input_file.write_text("0 move 0 0")
             out = root / "output"
+            original = root / "source/.lgp/sacred"
+            original.mkdir(parents=True)
+            (original / "settings.cfg").write_text("authored fixture")
             argv = [str(MODULE), "--install", str(install), "--preload-dir", str(preloads),
-                    "--output", str(out), "--input-file", str(input_file), "--shots", "1", "--duration", "3"]
+                    "--output", str(out), "--input-file", str(input_file), "--shots", "1", "--duration", "3",
+                    "--profile-source", str(root / "source")]
             with patch.object(route, "LIVE_SHA256", route.sha256(executable)), \
                     patch.object(sys, "argv", argv), patch.dict(os.environ, {"XAUTHORITY": str(root / "foreign")}):
                 with self.assertRaisesRegex(ValueError, "incomplete private native observation"):
                     route.main()
+            copied = out / "home/.lgp/sacred/settings.cfg"
+            self.assertEqual(copied.read_text(), "authored fixture")
+            copied.write_text("changed")
+            self.assertEqual((original / "settings.cfg").read_text(), "authored fixture")
             fixture = json.loads((out / "home" / "display-fixture.json").read_text())
             self.assertEqual(fixture["trusted"], 0, "the route child must connect to its display")
             self.assertNotEqual(fixture["untrusted"], 0, "foreign X clients must not reach the route display")
@@ -61,9 +70,20 @@ report = {'trusted': trusted.returncode, 'untrusted': untrusted.returncode,
             self.assertFalse(Path(fixture["auth_filename"]).exists(), "remove the cookie after the session")
 
 
+class CaptureBudgetTests(unittest.TestCase):
+    def test_estimate_refuses_before_creating_output(self):
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+            out = Path(tmp) / "capture"
+            with patch.object(route.shutil, "disk_usage", return_value=shutil.disk_usage(tmp)._replace(free=5<<30)):
+                route.check_capture_space(out, 30, 64, False, False)
+                with self.assertRaisesRegex(ValueError, "space"):
+                    route.check_capture_space(out, 30, 64, True, True)
+            self.assertFalse(out.exists())
+
+
 class ClockContextTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=MODULE.parents[3])
+        self.temp = tempfile.TemporaryDirectory(dir=SCRATCH)
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.rows = [
@@ -136,7 +156,7 @@ class ClockContextTests(unittest.TestCase):
 
 class TalkTraceContextTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=MODULE.parents[3])
+        self.temp = tempfile.TemporaryDirectory(dir=SCRATCH)
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.rows = [
@@ -222,7 +242,7 @@ class SampleTraceTests(unittest.TestCase):
     """Synthetic draw words test admission, not SDK/GPU behavior."""
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=MODULE.parents[3])
+        self.temp = tempfile.TemporaryDirectory(dir=SCRATCH)
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.scope = {"requested": True, "installed": True, "extra_SDK_queries": False,

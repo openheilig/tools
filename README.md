@@ -10,6 +10,11 @@ the retail game.
 All of them operate on a Sacred Gold install you already own. None of them
 contain or redistribute game data.
 
+This checkout also holds private operational tooling. Check the
+[public tools repository](https://github.com/openheilig/tools) for what ships.
+Machine-specific NAS settings and raw evidence stay here; a public tool with
+the same name can require different inputs.
+
 Public development tools, not a bundled retail runtime or a completed 1:1
 verification system. The [source update notes](SOURCE-UPDATE.md) distinguish
 reusable explicit-input tools from private capture infrastructure excluded from
@@ -19,6 +24,13 @@ describes the playable source snapshot and its remaining limits.
 Historical capture/patch/profiling drivers can launch, terminate or mutate local
 processes/files. Read their headers first; this source update does not
 authorize or qualify their execution.
+
+## Private lookups · 2026-12-19
+
+- [Native owners](binary/README.md#private-relations): binary SHA, address and variant. Use this for the NPCstate branch and its helpers.
+- [Retail catalogue](formats/README.md#offline-retail-catalogue): build, tree, file and offset. Use this for the Dwarf quest's named calls; it cannot tell which operand the port rejected.
+- [Engine result](../engine/docs/development-status.md): the integrated Godot 4.8 check now exercises the pirate stable through the Quest 37 reload. The 4.7.2 refusal is historical.
+- The [dashboard generator](../../../../tools/binary/progress_report.py) belongs to the top-level tools checkout. Its live measurements do not grade quest execution.
 
 ## Role in the port
 
@@ -118,7 +130,7 @@ output (`live/altest`, `shim/*.so`) is regenerable and untracked.
 This is one of three repositories:
 
 - [engine](https://github.com/openheilig/engine) — the reimplementation: an open Sacred Gold engine on
-  Godot 4.7 that reads your own retail install.
+  Godot that reads your own retail install. Use the private 4.8 integration branch for development.
 - [research](https://github.com/openheilig/research) — what the formats are, and how each finding was
   established.
 

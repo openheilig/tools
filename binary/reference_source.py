@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -67,13 +68,17 @@ def build_index(args):
     corpus_root, workspace, db = Path(args.corpus_root).resolve(), Path(args.workspace).resolve(), Path(args.db).resolve()
     if db.is_relative_to(corpus_root):
         raise ValueError("Index output must be outside the immutable corpus")
-    options = {"corpus_root": str(corpus_root), "workspace": str(workspace), "ledger": args.ledger, "supplement": args.supplement}
+    options = {"corpus_root": str(corpus_root), "workspace": str(workspace), "ledger": args.ledger,
+               "supplement": args.supplement, "schema": SCHEMA,
+               "indexer": [sha256_file(Path(__file__)), sha256_file(Path(__file__).with_name("decompile_audit.py"))]}
     if db.exists():
         with connect(db) as old:
             stored = dict(old.execute("SELECT key,value FROM metadata"))
             if json.loads(stored["options"]) == options and all(stat_key(r[0]) == [r[1], r[2]] for r in old.execute("SELECT path,bytes,mtime_ns FROM inputs")):
                 return {**stats(old), "cached": True}
     db.parent.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(db.parent).free < (4 << 30) + max(512 << 20, db.stat().st_size if db.exists() else 0):
+        raise ValueError("insufficient space for staged reference index plus 4 GiB reserve")
     handle, temporary = tempfile.mkstemp(prefix="reference-", suffix=".sqlite", dir=db.parent)
     os.close(handle)
     c = sqlite3.connect(temporary)
@@ -266,7 +271,7 @@ def build_index(args):
         os.replace(temporary, db)
         with connect(db) as final:
             return {**stats(final), "cached": False}
-    except Exception:
+    except BaseException:
         c.close()
         Path(temporary).unlink(missing_ok=True)
         raise

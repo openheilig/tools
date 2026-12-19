@@ -19,14 +19,15 @@ ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 # are the way out when they do not.
 INSTALL="${SACRED_INSTALL:-$ROOT/install}"
 PORT="${SACRED_PORT:-$ROOT/godot-port}"
-LOG="$HOME/.lgp/sacred/debug.log"
+. "$(dirname "$0")/capture_output.sh"
 LABEL=$1
 SCRIPT=$2
 DUR=${3:-40}
 
-rm -f "$LOG"
+new_capture "probe-$LABEL" 0
+private_home
 SACRED_PRELOAD=autopilot.so SACRED_AUTO="$SCRIPT" \
-    "$INSTALL/play.sh" --nosound >"/tmp/probe_$$.out" 2>&1 &
+    "$INSTALL/play.sh" --nosound >"$OUT/stdout.txt" 2>&1 &
 pid=$!
 
 # Sample every 500ms so a log jump can be attributed to the click that caused
@@ -55,7 +56,7 @@ verdict=idle
 printf '%-28s lines=%-6s failed=%-6s %s\n' "$LABEL" "$lines" "$failed" "$verdict"
 
 if [ "$verdict" = REACTED ]; then
-    cp -f "$LOG" "/tmp/probe-$LABEL.log" 2>/dev/null
+    printf '  log: %s\n' "$LOG"
     echo "  --- new lines past 222 ---"
     awk 'NR>222' "$LOG" | head -20 | sed 's/^/  /'
 fi

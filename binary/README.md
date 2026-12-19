@@ -45,6 +45,65 @@ after its payload).
 Naming rules are in
 [research/method/naming-oracle.md](https://github.com/openheilig/research/blob/main/method/naming-oracle.md).
 
+## Engine branch guard
+
+From the workspace container or `donotpublish`, run `./doctor`. It checks
+the active checkout and branch, both recovery refs, the integrated ancestry
+of cached `origin/main`, the frozen public files and index, the alias and
+the Git hooks. The 59 pre-existing changes in `engine/` are expected **only**
+when their contents and executable bits match `main-working-state`.
+Ignored caches and machines' private evidence do not form the baseline.
+
+- `./doctor --remote` also checks the advertised `main`. The container's
+  `./openheilig-main` runs `doctor startup`, then sets `SACRED_PORT` for
+  the session. Startup warns about local work in progress or an unreachable
+  remote; normal doctor refuses a dirty integration checkout. No automatic
+  fetch, reset, stash or merge occurs.
+- For incoming work, fetch `origin` in `tmp/m001-oracle/engine`, inspect
+  `origin/main`, then integrate reviewed upstream changes there. A merge
+  incorporating that tip is allowed. Re-run doctor before further work.
+  Never overwrite unexpected public changes or update the baseline to hide
+  them. Preserve them separately and reconcile against the saved snapshot.
+- `tmp/m001-oracle/tools/binary/engine_guard.py install` from `donotpublish`
+  installs missing local hooks and links. It refuses unrelated hooks or
+  link targets. The engine's shared hooks protect branch refs and reject
+  pushes, including tags and renamed refs. They are local accident prevention,
+  not access control against an administrator or a separate clone.
+
+For a **local source patch**, start from a clean integration checkout:
+
+```sh
+./doctor review world/chapter_two.gd world/chapter_two.gd.uid
+# Inspect every hunk. Supply the printed digest only if you approve this exact change.
+./doctor export --approve \"$DIGEST\" world/chapter_two.gd world/chapter_two.gd.uid
+```
+
+The approval binds the cached public base, integrated commit, selected
+paths and exact patch. Export also requires matching live `origin/main`.
+Only explicitly named regular text sources are eligible. No directories,
+private notes, raw data, Git ancestry or automatic publication. A filter
+cannot prove authorship or secrecy: review the patch and its dependencies,
+then apply and test it only in an independent clean public clone at the
+reviewed base. Never push the integrated branch. A later public commit must
+be reconciled back into integration before continuing.
+
+## Private relations
+
+Run from `donotpublish`:
+
+```sh
+REF=tmp/m001-oracle/tools/binary/reference_source.py
+python3 -B "$REF" stats
+python3 -B "$REF" show linux1002 0x824f354 --links
+```
+
+Select `--variant` from the returned list to see a dated note rather than
+the original body. The December 19 index has 35 supplements, not 35 newly
+decompiled functions. The mount notes cover `0x826a014` (resource operand),
+`0x81b59e0` / `0x81b59ee` (relation 1384), `0x81f4118` (level adjustment)
+and `0x824f354` (branch). Keep the [full manifest list](../../engine/docs/workflow.md#canonical-native-reference-source)
+on rebuild. An omitted supplement is dropped, not inherited.
+
 ## Which binary — read this before trusting an address
 
 There are **three** LGP Linux binaries in this workspace and they are *not*

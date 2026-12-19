@@ -12,6 +12,9 @@ static void talk_bad(const char *reason) {
     talk_refusals++;
     fprintf(talk_log,"{\"event\":\"trace_refused\",\"reason\":\"%s\"}\n",reason);
 }
+#ifdef OPENHEILIG_OUTLAW_OBSERVER
+#include "native_outlaw.h"
+#endif
 /* PUSHAD order: EDI,ESI,EBP,oldESP,EBX,EDX,ECX,EAX; PUSHFD precedes it. */
 __attribute__((cdecl,noinline,used)) static void talk_event(uint32_t kind,const uint32_t *r) {
     int saved_errno=errno;
@@ -36,6 +39,9 @@ __attribute__((cdecl,noinline,used)) static void talk_event(uint32_t kind,const 
     }
     unsigned char raw[1236];
     if(!read_exact(actor,raw,sizeof(raw))) {talk_bad("actor span unavailable");errno=saved_errno;return;}
+#ifdef OPENHEILIG_OUTLAW_OBSERVER
+    if(kind==2||kind==3)outlaw_observe(kind,actor,caller,raw);
+#endif
     if(u32(raw,16)!=1&&u32(raw,16)!=679){errno=saved_errno;return;}
     if((kind==2||kind==3)&&(caller==0x82d9668||caller==0x82d969c)&&!clock_valid)
         talk_bad("authoritative promotion clock unavailable");
@@ -129,5 +135,8 @@ static void talk_context_json(FILE *f) {
     fprintf(f,"{\"requested\":%s,\"installed\":%s,\"extra_SDK_queries\":false,\"forced_data_state\":false,\"original_file_mutated\":false}",talk_requested?"true":"false",talk_installed?"true":"false");
 }
 __attribute__((destructor)) static void talk_trace_end(void) {
+#ifdef OPENHEILIG_OUTLAW_OBSERVER
+    if(talk_log&&outlaw.pending)talk_bad("unfinished Outlaw promotion");
+#endif
     if(talk_log){fprintf(talk_log,"{\"event\":\"trace_end\",\"records\":%lu,\"refusals\":%lu,\"unfinished_cleanup\":%u}\n",talk_records,talk_refusals,talk_cleanup_depth);fclose(talk_log);}
 }

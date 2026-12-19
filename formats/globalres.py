@@ -83,8 +83,14 @@ def name_hash(name):
 
 def load(path=DEFAULT):
     """-> (slots, by_hash). slots[i] is the i'th entry's text, for res:N."""
-    d = open(path, 'rb').read()
-    if d[:2] != b'SZ':
+    with open(path, 'rb') as f:
+        d = f.read()
+    # Before SZ/XZ the first word was a count, not a byte signature.
+    if d[:4] not in (b'SZ\0\0',b'XZ\0\0'):
+        count=int.from_bytes(d[:4],'little')
+        if not (0<count<=(len(d)-4)//16 and int.from_bytes(d[8:12],'little')==16*count):
+            raise ValueError(f'{path}: not a global.res ({d[:4]!r})')
+    if len(d)<20:
         raise ValueError(f'{path}: not a global.res ({d[:4]!r})')
     # Entry 0's data offset is NOT where the index ends -- it is four bytes
     # short of it, and (first - 4) is not a multiple of 16. The index runs to

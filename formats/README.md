@@ -28,6 +28,7 @@ they re-derive it separately on purpose.
 | `script_content_census.py` | W0 baseline-hash-bound exact script file/span/content identities across16 campaign/class trees; not semantic equivalence. |
 | `script_opcode_inventory.py` | Record-framing inventory over exact-content representatives; not reachability or runtime frequency. |
 | `script_actor_item_census.py` | Creature/item definitions and tolerant research-decoder operand candidates; production VM joins supersede candidate interpretation. |
+| `retail_catalogue.py` | Private SQLite metadata index of the installed Linux oracle, its script trees and a separately bound retained native observation. No execution or extraction of asset payloads. |
 | `class2_life_reference.py` | Authored source-derived class2 life cases with selected machine constants/input identities; not native observations or R0 admission. |
 | `art_skill_reference.py` | Skills20/25 source-equation controls and owned template/art-coefficient joins; saved totals are not unreduced inputs, no native/R0 admission. |
 | `audio_compare.py` | Bounded PCM16 WAV level/timing/spectral measurements; no cropping, resampling, normalization or parity verdict. |
@@ -40,6 +41,239 @@ The formats themselves are documented in
 The `grn_*` tools and `export_terrain.py` guess the install as
 `../../../install` relative to this directory, and take `SACRED_INSTALL` (or
 `--game`) when the guess is wrong.
+
+## Offline retail catalogue
+
+**Current retained catalogue: schema 29.** The [catalogue guide](../../../workflow-reference-20261016/retail-oracle.75G00UMk/README.md)
+covers the schema 22–29 additions: wording, starting gear, teleport and
+placement links, book text, build/version/platform and hero relations.
+`view_catalogue.py` uses `catalogue_relations.py` to follow those links.
+The 845 `hero_animation` slots and 6,316 `hero_quest` declarations are not
+counts of unique clips or played quests. For the Dwarf, query `procedure_edge`
+in tree 20; `script_site` is selective. Use `native.sqlite` for binary
+owners and the engine check log for execution. Keep the retained catalogue
+read-only; the example below builds a separate file.
+
+From the private workspace, use the English Linux install, retained chapel
+run, Linux1002 analysis image, its `chunks/00036.c` voice selector export
+and `tmp/global-order-20260907/asset-glue-20260921`
+texture-manager capture. Use a fresh filename inside workflow scratch. The
+reader rejects mismatched routine bytes, capture digests or archive headers.
+The derived `pak/models.tmp` is optional for generation; keep it available for
+the merged-header cross-check and corresponding full retail regression.
+
+```sh
+umask 077
+export TMPDIR="$PWD/tmp/workflow-reference-20261016"
+F=tmp/m001-oracle/tools/formats
+export CATALOGUE_DB="$TMPDIR/retail-catalogue.sqlite"
+python3 -B "$F/retail_catalogue.py" --output "$CATALOGUE_DB"
+python3 -B -m unittest discover -s "$F/tests" -p 'test_retail*.py'
+python3 -B -m unittest discover -s "$F/tests" -p test_startcode.py
+sqlite3 -readonly "$CATALOGUE_DB" 'SELECT * FROM provenance'
+```
+
+Private derivative, never a game resource or publication input. Keep one
+verified index per active oracle identity. Builds refuse existing files. Use
+`source` for hashes and paths, `provenance` for source rules, `tree` and
+`binding` for campaign-specific script mappings. `coverage` measures framing,
+not execution. Preserve tree, file, offset and ordinal in comparisons; repeated
+weights, absent callbacks, blank definitions and duplicate names are meaningful.
+`item_raw` includes every numbered slot; `item` is the derived lookup.
+`models` and `animations` include rejected roots so counts cannot imply usable
+geometry or rig binding. `npc` is CreateNPC, not a friendliness test. `enemies`
+is the directed faction default toward a hero. `portals` lists instructions,
+not guaranteed travel links. `stashes`, `loot`, `spawn_candidates` and `events`
+describe script sites, not every possible playthrough. Verify selected operands
+against the original source and native witnesses before implementing behavior.
+`witness_frame`, `observation`, `observed_equipment` and `observed_animation`
+refer to captured runtime state. An observed motion number resolves to a clip
+through the selected model header, not a graphics API observation.
+
+Relationship joins (`provenance` and `native_rule` record origins, branch
+scope and verified binary spans):
+
+- `npc_animation`, `creature_animation`, `model_animation`: authored motion
+  slots; `action_animation` gives the base weapon-mode selector. Script calls
+  in `scripted_animation` are candidates, not proof a handle is unique.
+- `item_hero` and `exclusive_equipment`: unrolled descriptor class gates,
+  not a promise of usability. `armour_variant` maps wearer meshes separately.
+- `hero_spell_animation`: the class learn mask plus conditional cast slots.
+  `spell_animation` covers other caster bodies without assigning ownership;
+  `combat_art_animation` keeps weapon and mount branches separate.
+- `model_texture`, `material_texture`, `draw_texture` resolve file nodes,
+  materials and groups. `item_texture` and `npc_texture` apply direct overrides.
+  `texture_usage` is the reverse lookup. Never substitute a similar filename.
+
+Schema 3 distinguishes verified absence from unknown data. Use
+`npc_motion_status` for the whole declaration population, including actors
+with no authored motion. `model_motion_status` reports differences from the
+merged cache without replacing the authored table. `texture_probe` retains
+the replayed final hash bucket, probe length and loose-file check. A zero-byte
+embedded image plus an exact lookup miss and absent loose file is not grounds
+for fuzzy substitution. In `hero_spell_animation`, a `ride_rejected` row is
+an excluded context, not a missing clip. Keep the corresponding on-foot rows.
+
+Schema 4 adds `retail_links.py` and `retail_links.sql`. Keep both beside the
+builder. `script_edge` stores selected typed operands once per distinct stream.
+Use `script_site` for tree-local owners; consult `shape` before interpreting
+NULLs. An expression, unknown operand or missing target is not a default value.
+
+- `npc_dialogue` → `dialogue_effect` by tree and vector; `quest_links`,
+  `quest_dependency`, `quest_reward` and `quest_objective` describe possible
+  script operations, not a required route through them.
+- `rune_hero`, `starting_skill`, `skill_art`, `npc_loadout`, `equipment_set`
+  and `scripted_equipment` separate learning, saved state and gear requests.
+- `enemy_spawn_band` → `spawn_level` by tree, file and band offset. Keep
+  alternatives and repeated weights. `quest_drop_pickup` includes removal
+  operations. `shop_candidate` and `pricing_inputs` are not live inventories.
+- `animation_marker`, `animation_audio`, `creature_sound`, `script_audio`,
+  `spell_visual` and `effect_resource` index conditional media selections.
+  Voice cases require the pinned 84D847E span; never join via weapon profiles.
+- `npc_geography`, `portal_geography`, `door_control`, `trigger_interior`
+  and `terrain_texture` distinguish cell/sector data from static pixel offsets.
+  Do not join script trigger names to physical trigger IDs by spelling.
+
+Schema 5: use `retail_miss` for the initial CreateNPC, nonzero rune and
+literal audio lookups rejected by the installed Linux build. `lookup_result`
+is the conditional native lookup result, not a foreign key or evidence of
+execution. `dialogue_registry` retains duplicate declarations; the earliest
+matching registration wins. `script_audio` separates tag-22 buffer candidates
+from literal keys. `rune_spell.unfiltered_pool` is not a class learn gate.
+Never fill these misses from another tree, a nearby ID or a similar filename.
+
+Schema 6 also requires the private `builds/`, `analysis/builds/`,
+`analysis/decomp/`, `analysis/lgp-2010/` and `armalion-install/` sources.
+`retail_builds.py` fingerprints media in place. `build_inventory` is keyed by
+distribution or variant; `binary_sha256` identifies executable bytes, not
+installer bytes. Keep package-only rows, servers, local derivatives and
+community distributions separate from retail clients. `source_origin` maps every
+source path to its build and role. `dataset_origin` identifies the target
+of existing lookups; use `build_rule` for the distinct analysis image.
+
+Join `armalion_item` to `build_symbol` on build, type = ident and family
+`type`. Never join by numeric ID alone. `build_resource` compares the English
+Windows tree against installed Linux content. `build_tree` exposes a Windows
+script tree only when every bound input has matching bytes. This does not
+transfer execution evidence or prove equivalent interpreters.
+
+Schema 7 adds `retail_windows.py`. Requires `load-opt/russian-retail/data/app`,
+the pinned private innoextract 1.9 tool there under `tool/usr/bin` (relative
+to `load-opt/russian-retail`), and 7z. Selected package members are read in
+private temporary directories, one package at a time. No installer is run.
+Use `win_tree` rather than `build_tree` for independently decoded Windows
+campaigns. `win_member` and `win_stream` retain container path, member name,
+size and hash. Windows script operand interpretations are static candidates.
+
+Schema 8 reads each Windows update's companion `GameServer.exe`, `global.res`
+and available AMH7 templates from the same package as its client. Start at
+`win_patch_coverage`. `win_patch_member` identifies the package, exact
+member and SHA-256. `win_server_type` and `win_server_ability` offsets are in
+that server, not the packed client. `win_template_art` offsets are in decoded
+C7 sections. Keep server rows out of `win_ability` for the client build key.
+A missing anchor means no supported table was read, not an empty table.
+No loader or game execution is part of rebuilding this index.
+
+Schema 9 verifies each earlier Windows client's VOB ProtectCD/DVD signature
+and build stamp against the matching entry-point fields. `win_patch_coverage`
+reports `protected`, not `packed`. `protector_build` and `protector_date`
+identify the wrapper, not the game release or a compression algorithm.
+`marker_offset` is relative to the extracted client image. A protected image
+has no decoded client rows; the companion server stays a separate source.
+
+Schema 10 groups the official Sacred Plus 1.8.2.6 patches and the 2023
+Internacional distribution by edition. Keep the pinned private receipt
+`plus-compare.NXVFsMhw/comparison.json` under workflow scratch. The builder
+checks all six media hashes and patch server and resource identities without
+rerunning the installer. Query `plus_comparison` for whole files and
+`plus_ability` or `plus_type` for record evidence scoped to member and patch.
+A matching server record does not qualify a protected client.
+
+Schema 11 also reads demo audio members, both Gold audio trees, and the US
+and German Armalion banks. `audio_coverage` separates source availability
+from symbol, clip and loose-track coverage. `speech_cue` is an adjacent
+matching script-key candidate, not an observed utterance. Keep build,
+campaign, variant and source keys when following `evidence_site` links.
+
+The current build consumes the private `retail-oracle.75G00UMk/plus-media-v16.json.gz` and
+`retail-oracle.75G00UMk/speech-windows.json` receipts, original combat logs,
+`outlaw-wake.7hxCpb/retail`, the retained LGP runs and copies listed in
+`retail_history.SAVES`, `native-genuine-c4-29`, the build53 load report and
+its referenced HP chronology, and `c0c1-native-audio.iSknyv/audio.wav`. The
+ordinary build neither extracts installers through Wine nor runs a game.
+To remeasure on an existing isolated Plus extraction, run
+`python3 -B retail_media_evidence.py CATALOGUE EXTRACTED_ROOT NEW_OUTPUT`
+from this directory. Use a verified v11 or newer catalogue and a new private
+workflow filename. The measurement requires local NumPy, SciPy and FFmpeg.
+Review any differences before updating the receipt binding. Preserve the
+manifest alongside the receipt. No playable audio or text is exported.
+Historical trace hashes are not proof that the original executable was
+identical. `history_frame` remains separate from the chapel control.
+
+`retail_media_evidence.speech_windows(db)` remeasures the speech receipt
+from a read-only schema 12+ connection. Keep weak windows and partial tails.
+`restart_pair.before_hp` comes from the actual save, not the last image.
+For these hash-pinned AMS/A0 hero heads only, +439 holds 19 filtered slot
+refs, +969/973/977 cache/max/live HP and +997 XP. Byte-checked LGP spans
+`creature_save_load` and `stat_save_load` bind the field layout. Check
+`initial_observed_hp` against the save; `after_hp` is the first captured
+image, which may be later. No change to source-admission or gameplay gates.
+
+Schema 14 also requires the eight complete `retail_history.TRACES` sessions
+(manifests and unmodified gameplay JSONL), both mix manifests, the retained
+`c0c1-native-pipewire.dpnHCq/native.pcm` and the private `pipewire-evidence.json`
+beside `speech-windows.json`. `retail_media_evidence.pipewire(db)` recomputes
+the latter PCM measurements from a read-only catalogue. Keep recording IDs
+separate. `trace_call` stores selected matched pairs, not every trace field;
+follow `trace_run.source` and serials for raw evidence. `sound_wording` and
+`patch_voice_site` are authored resource lookups, not speech recognition.
+No Windows installer or client execution is needed.
+
+Schema 15 adds control promotions, art 1071 target changes, media sample
+counts and `menu-windows.json` alongside the speech measurements.
+Regenerate the latter with `retail_media_evidence.music_windows(db)` on a
+read-only schema 14+ catalogue. `clip_timing` and `track_timing` keep the
+measured member and byte offset. Null duration means no matching measured
+payload. Do not equate media duration with playback or a requested motion
+with a committed control. The original source gates remain unchanged.
+
+Schema 16 measures the five Plus banks and all tracks directly from
+verified extraction members. `overdeclared_fact` preserves impossible IMA
+lengths separately from complete block capacity. `plus_sound_wording` joins
+named audio locales only. `pending_witness` identifies an earlier pending
+control in the same actor lifetime, not a call to install that control.
+
+Schema 17 also reads each completed session's `talk-trace.jsonl` through
+the offline `drive/native_route.py` validator (requires Pillow). `motion_lineage`
+keeps queued follow-ups separate from direct requests and promotion callers.
+`motion_caller_site` checks the direct call ending at each recorded return PC
+against the installed LGP image within byte-matched source spans.
+`english_voice_comparison` and `patch_voice_comparison` compare resources,
+not transcriptions. See the private catalogue query guide for the evidence limits.
+
+Schema 18 reads the 31 additional retained sessions bound by
+`catalogue-capture-01/decision.json`. Both raw streams and the original
+manifests are required. The supplemental views preserve missing caller
+and generation fields. `item_activation` is the observed entry/return
+pair, not proof of consumption. No capture is launched during rebuild.
+
+Schema 19 also needs the retained `outlaw-x11-first-01` qualification,
+permit, claim, launcher, observer libraries, receipt, raw run, state files
+and images. Rebuilding the index never reruns that acquisition. Use
+`observed_promotion` for the event and `control_snapshot` for actual
+sampled handles. `refusal_voice` comes from the original Linux RejectQuest
+switch. `patch_sound_text` stores the Windows packages' matching resource
+locations only. It does not import a Linux slot or actor assignment.
+
+Schema 20 joins original damage RNG, curve output and pre-hit fields inside
+each retained call. This is separate from the historical rounded roll log.
+The private `voice-version-v20.json` receipt can be remeasured with
+`retail_media_evidence.voice_version_controls(db)` on the read-only catalogue.
+
+Schema 21 follows lethal damage through the enclosing creature receive
+call to XP delivery and loot generation. `death_loot_sample` requires the
+same run, reference, address, type and finalized instance digest. A zero
+generator return is not the same as an unobserved generator.
 
 ## Audio comparison
 

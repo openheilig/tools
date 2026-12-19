@@ -12,7 +12,7 @@
 # side and ../../../godot-port/drive.gd for the port side and its two
 # additions (`key NAME MS` holds a key; `text` is refused).
 #
-# Everything lands in /tmp/drive-<label>:
+# Everything lands in private workflow scratch under drive-<label>:
 #
 #   port-<ms>.png     the port's frame at that ms
 #   retail-<ms>.png   retail's frame at that ms
@@ -57,7 +57,7 @@ SHOTS=${3:-0}
 DUR=${4:-30}
 [ $# -gt 4 ] && shift 4 || shift $#
 
-OUT=/tmp/drive-$LABEL
+. "$(dirname "$0")/capture_output.sh"
 RETAIL_OFFSET=${DRIVE_RETAIL_OFFSET:-8000}
 
 # Absolute paths for grep/diff/sed/md5sum: a Claude Code hook rewrites the bare
@@ -72,8 +72,9 @@ have godot     || die "session.sh: godot not on PATH"
 have xvfb-run  || die "session.sh: xvfb-run not installed (package xorg-server-xvfb)"
 have magick    || die "session.sh: ImageMagick 'magick' missing"
 
-rm -rf "$OUT"
-mkdir -p "$OUT"
+new_capture "drive-$LABEL" "$SHOTS"
+retail="$workflow/shot-$LABEL"
+[ ! -e "$retail" ] && [ ! -L "$retail" ] || die "Prior retail output: $retail"
 
 # ---- port ------------------------------------------------------------------
 # stderr is kept WHOLE. look.sh filters WARNING and stack-trace lines to keep
@@ -124,16 +125,17 @@ PRELUDE=${DRIVE_RETAIL_PRELUDE:-}
 retail_ok=1
 if [ -x "$INSTALL/play.sh" ]; then
 	printf 'retail: driving (offset +%sms)\n' "$RETAIL_OFFSET" >&2
-	sh "$ROOT/analysis/tools/drive/look.sh" retail \
+	sh "$drive/look.sh" retail \
 		"$LABEL" "$retail_script" "$retail_shots" \
 		"$((DUR + RETAIL_OFFSET / 1000))" >"$OUT/retail-run.log" 2>&1 || retail_ok=0
-	cp -f "/tmp/shot-$LABEL/debug.log" "$OUT/retail.log" 2>/dev/null
+	[ "$retail_ok" -eq 1 ] || die "Incomplete retail run; see $OUT/retail-run.log"
+	mv -nT -- "$retail/debug.log" "$OUT/retail.log" || exit 1
 	# autopilot.so's own trace -- how many shots it scheduled, when it fired
 	# them, and the engine's fps. shot.sh keeps it apart from the game's log.
-	cp -f "/tmp/shot-$LABEL/stdout.txt" "$OUT/retail-autopilot.log" 2>/dev/null
+	mv -nT -- "$retail/stdout.txt" "$OUT/retail-autopilot.log" || exit 1
 	for ms in $(printf '%s' "$SHOTS" | tr ',' ' '); do
-		src="/tmp/shot-$LABEL/sacred-$((ms + RETAIL_OFFSET)).png"
-		[ -f "$src" ] && cp -f "$src" "$OUT/retail-$ms.png"
+		src="$retail/sacred-$((ms + RETAIL_OFFSET)).png"
+		mv -nT -- "$src" "$OUT/retail-$ms.png" || exit 1
 	done
 else
 	retail_ok=0
@@ -161,7 +163,7 @@ dims() { [ -f "$1" ] && magick identify -format '%wx%h' "$1" 2>/dev/null || prin
 		pd=$(dims "$p"); rd=$(dims "$r")
 		delta='-'
 		if [ "$pd" = "${W}x${H}" ] && [ "$rd" = "${W}x${H}" ]; then
-			delta=$(python3 "$ROOT/analysis/tools/parity/png_delta.py" "$p" "$r" 2>/dev/null || echo 'refused')
+			delta=$(python3 "$drive/../parity/png_delta.py" "$p" "$r" 2>/dev/null || echo 'refused')
 		elif [ "$pd" != "${W}x${H}" ] && [ "$pd" != missing ]; then
 			delta="port is $pd, not ${W}x${H} -- NOT COMPARED"
 		elif [ "$rd" != "${W}x${H}" ] && [ "$rd" != missing ]; then

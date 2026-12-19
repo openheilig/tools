@@ -1694,6 +1694,20 @@ def measure_runtime_content(install, output, private_home, private_tmp):
     return measurement
 
 
+def check_capture_space(out, duration, frames, trace, bridge):
+    # Admission estimate, not a recorder limit. Never drop observations.
+    parent = out.parent
+    while not parent.exists():
+        parent = parent.parent
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("capture needs a finite positive duration")
+    mib = 256 + 6 * frames + (math.ceil(duration) * 32 if trace else 0)
+    if bridge:
+        mib += 12 * 128
+    if shutil.disk_usage(parent).free < (4096 + mib) * 1048576:
+        raise ValueError(f"insufficient space for whole capture ({mib} MiB estimate plus 4 GiB reserve)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install", type=Path, required=True)
@@ -1828,6 +1842,8 @@ def main():
         profile = (args.profile_source / ".lgp" / "sacred").resolve()
         if not profile.is_dir() or not (profile / "settings.cfg").is_file():
             raise ValueError("profile-source must be an existing private oracle home")
+        if any(p.is_symlink() or not (p.is_file() or p.is_dir()) for p in profile.rglob("*")):
+            raise ValueError("restart profile must contain only private regular files and directories")
         if out.is_relative_to(profile):
             raise ValueError("output must not be inside the source profile")
     if bind_runtime_inputs and profile is None:
@@ -1835,6 +1851,9 @@ def main():
     if not shutil.which("Xvfb"):
         raise ValueError("Xvfb is required")
 
+    check_capture_space(out, args.duration, 64 if args.relay else len(shots),
+                        any(value for key, value in vars(args).items() if key.startswith('trace_')),
+                        args.trace_bridge)
     out.mkdir(parents=True, mode=0o700)
     home, private_tmp = out / "home", out / "runtime-tmp"
     home.mkdir(mode=0o700)
@@ -1843,7 +1862,9 @@ def main():
     if args.trace_bridge:
         bridge_out.mkdir(mode=0o700)
     if profile:
-        shutil.copytree(profile, home / ".lgp" / "sacred")
+        (home / ".lgp").mkdir(mode=0o700)
+        subprocess.run(["/usr/bin/cp", "-a", "--reflink=auto", "--", str(profile),
+                        str(home / ".lgp" / "sacred")], check=True)
     run_id = uuid.uuid4().hex
     content_before = None
     input_settings_sha256 = None

@@ -46,6 +46,20 @@ class ReferenceSourceTests(unittest.TestCase):
     def build(self, *extra):
         return self.run_cli("build", "--corpus-root", self.corpus, "--workspace", self.root, *extra)
 
+    def test_index_reuse_version_and_source_changes(self):
+        import sqlite3
+        folder = self.fixture("one", [(0x1000, "int sub_1000() { return 1; }")])
+        self.assertFalse(self.build()["cached"])
+        self.assertTrue(self.build()["cached"])
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE metadata SET value='{}' WHERE key='options'")
+        self.assertFalse(self.build()["cached"])
+        source = folder / "chunks/00001.c"
+        source.write_text(source.read_text().replace("return 1;", "return 22;"))
+        self.assertFalse(self.build()["cached"])
+        self.assertIn("return 22;", self.run_cli("show", "one", "0x1000")["source"][1]["text"])
+        self.assertFalse(list(self.db.parent.glob("reference-*.sqlite")))
+
     def test_build_namespace_and_exact_source_quotes_never_admit_semantics(self):
         self.fixture("one", [(0x1000, "int sub_1000() { return 7; }")])
         self.fixture("two", [(0x1000, "int sub_1000() { return 9; }")])

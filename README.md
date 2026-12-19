@@ -8,10 +8,16 @@ The project uses the `LD_PRELOAD` shims to drive the retail game.
 Retail readers need files from an install you own. Synthetic tests and the
 recovery tools can run without launching the game. No game data is bundled.
 
-The December 5 documentation snapshot covers the capture relay, guarded capture wrappers and
-hash-checked recovery utilities. Run inputs, captures and machine-specific
-storage settings stay private. The [November 18 notes](SOURCE-UPDATE.md)
-describe that earlier update. [drive/](drive/) documents the current capture interface.
+**Local source snapshot, 2026-12-19:** The December 14 addition is the
+[RE progress generator](binary/README.md#re-progress-dashboard) for
+`progress.md` in the sibling research checkout. The generator and dashboard
+are in the local snapshots, not yet on the respective `main` branches on GitHub.
+It compares four static measurements and a binary hash with recorded values.
+It does not measure port completion or rerun the full decompilation census.
+
+See [drive/](drive/) for the capture relay and guarded wrappers, [system/](system/)
+for hash-checked recovery, and the [November 18 inventory](SOURCE-UPDATE.md)
+for earlier additions. Run inputs, captures and storage settings stay private.
 The [findings-log checker](parity/log_check.py) validates new research entries and
 reports the pinned legacy exceptions.
 
@@ -21,9 +27,10 @@ authorize or qualify their execution.
 
 ## Role in the port
 
-The engine is a playable early alpha with a tested Seraphim opening loop, not
-a complete game or 1:1 retail replacement. These tools support implementation
-and evidence gathering; passing a component check is not whole-game acceptance.
+The engine is a playable early alpha. The December 5 mounted Q37 result
+covers a bounded Seraphim opening loop. It is not a new run on the Godot 4.8
+stable checkout or a claim of retail parity. Passing a component check is not
+whole-game acceptance.
 
 | Tooling | What a passing result can show | Remaining limit |
 |---|---|---|
@@ -49,6 +56,9 @@ work. Tool and test counts do not imply an overall completion percentage.
 |---|---|
 | read a `.pak`, a save, or the script bytecode | [formats/](formats/) |
 | pull something out of a stripped binary | [binary/](binary/) |
+| interpret or check the RE dashboard | [generator and provenance](binary/README.md#re-progress-dashboard) |
+| restore a scene unit or GPU trace from a trusted manifest | [scene restore](system/restore_cold_unit.py), [trace restore](system/restore_gpu_trace.py) |
+| understand the historical community survey | [vk/](vk/) |
 | watch, patch or trace the running game | [live/](live/) |
 | prove a decoder is right | [parity/](parity/) |
 | play the game headlessly and capture it | [drive/](drive/) |
@@ -59,21 +69,22 @@ Nothing here forms a verdict on its own. What the tools *found* is written up
 in [research](https://github.com/openheilig/research); the rule that decides when a finding counts is
 [research/method/discipline.md](https://github.com/openheilig/research/blob/main/method/discipline.md).
 
-Each directory README opens with **Status** and **Purpose** and ends with how
-the tools are verified. This follows the format described in
-[research/README.md](https://github.com/openheilig/research). The tools READMEs
-describe what to run; the investigations belong in research.
+The tools READMEs describe what to run; the investigations belong in research.
+For the restore utilities, read each script's header and `--help`. They copy
+evidence without replacing existing files; they do not replay a trace.
 
 ## Layout
 
 ```
 formats/         one parser per file format the game ships
-binary/          static recovery from the stripped binaries: vtables, functions, opcodes
+binary/          static recovery, corpus navigation and RE reporting
 live/            the running process, and the machine it runs on
-parity/          the gates: two independent decoders must agree
+parity/          decoder comparisons, regression gates and findings-log validation
 drive/           front-ends that play the game and capture what it drew
 shim/            32-bit LD_PRELOAD interposers
-granny_oracle/   C probes that call the retail Granny 2.x runtime
+granny_oracle/   historical Granny2 converter probes
+system/          manifest-bound scene and GPU trace recovery
+vk/              community corpus tools; no corpus or credentials included
 ```
 
 ## Running them from a fresh clone — read this first
@@ -117,8 +128,9 @@ output (`live/altest`, `shim/*.so`) is regenerable and untracked.
 
 This is one of three repositories:
 
-- [engine](https://github.com/openheilig/engine) — the reimplementation: an open Sacred Gold engine on
-  Godot 4.7 that reads your own retail install.
+- [engine](https://github.com/openheilig/engine) — the reimplementation reads
+  your own retail install. The local engine snapshot targets Godot 4.8 stable;
+  check the requirements of the revision you clone.
 - [research](https://github.com/openheilig/research) — what the formats are, and how each finding was
   established.
 

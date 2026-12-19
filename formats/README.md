@@ -1,14 +1,14 @@
 # formats — the parsers
 
 **Status:** Working
-**Purpose:** One parser per retail file format: read the bytes, print what was found,
-write nothing into the install.
+**Purpose:** Inspect owned archives, scripts and executable tables, export
+selected assets privately and compare supplied audio.
 
 The parsers contain no game data.
 
-Every parser here was written from direct byte reads, independently of other
-implementations. Where two tools in this directory decode the same rule,
-they re-derive it separately for [parity](../parity/) checks.
+Some readers share helpers. For example, `grn_bonenames.py` and
+`grn_motion.py` import `grn_tagwalk.py`. See [parity](../parity/) for
+comparisons with independent implementations.
 
 | Tool | What |
 |---|---|
@@ -20,10 +20,13 @@ they re-derive it separately for [parity](../parity/) checks.
 | `grn_tagwalk.py` | Independent tag walker for Granny 1.x `.GRN` entries in `models.pak`. |
 | `grn_bonenames.py` | Bone index → bone name resolution across `.GRN` entries. |
 | `grn_motion.py` | `kind=65` motion-entry probe — the animation data. |
+| `opengrn_sweep.py` | Compare the tag walk with an external decoder supplied via `OPENGRN_TOOLS`. That code runs locally and is not bundled. |
+| `grn_shoes.py` | Historical prototype mesh export, not the current renderer. |
+| `artcoeffs.py`, `uinames.py` | Read combat-art coefficients and UI names from an owned executable; both offer `--check`. |
 | `export_terrain.py` | Export one world region for the Godot terrain viewer. |
 | `preview_terrain.py` | Composite exported cells into a PPM — validates the pipeline without Godot. |
 | `compare_world_resources.py` | Read-only census and comparison of world trigger/resource archives. |
-| `script_content_census.py` | W0 baseline-hash-bound exact script file/span/content identities across16 campaign/class trees; not semantic equivalence. |
+| `script_content_census.py` | W0 baseline-hash-bound exact script file/span/content identities across 16 campaign/class trees; not semantic equivalence. |
 | `script_opcode_inventory.py` | Record-framing inventory over exact-content representatives; not reachability or runtime frequency. |
 | `script_actor_item_census.py` | Creature/item definitions and tolerant research-decoder operand candidates; production VM joins supersede candidate interpretation. |
 | `class2_life_reference.py` | Authored source-derived class2 life cases with selected machine constants/input identities; not native observations or R0 admission. |
@@ -36,9 +39,11 @@ The formats themselves are documented in
 
 ## Finding the install
 
-The `grn_*` tools and `export_terrain.py` guess the install as
-`../../../install` relative to this directory, and take `SACRED_INSTALL` (or
-`--game`) when the guess is wrong.
+`grn_tagwalk.py`, `grn_bonenames.py`, `grn_motion.py` and `export_terrain.py`
+use `SACRED_INSTALL` or fall back to `../../../install` relative to this
+directory. The terrain exporter also accepts `--game`; set `--out` to a
+private directory rather than relying on its historical `godot-port` default.
+`grn_shoes.py` instead takes explicit archive and output paths.
 
 ## LGP dialogue metrics and glyphs
 
@@ -74,7 +79,7 @@ python3 -B -m unittest discover -s tests
 
 Uses the already-installed NumPy; do not install it implicitly. Both inputs must
 be completed, uncompressed PCM16 mono/stereo WAVs with identical sample rate,
-channel count and frame count. Maximum4194304 frames per input; larger inputs
+channel count and frame count. Maximum 4,194,304 frames per input; larger inputs
 refuse rather than get silently cropped. No recording or native launch occurs.
 
 JSON retains each complete input SHA-256, raw per-channel RMS/peak dBFS, rail
@@ -90,5 +95,5 @@ or automatic alignment are applied. Capture/state/device provenance and actual
 native-output comparisons remain separate W6 requirements.
 
 ---
-Verified by: `parity/` -- each parser is diffed against the GDScript reader in
-`engine/formats/`, and agreement is the evidence.
+Verification: [synthetic tests](tests/) cover script decoding and audio
+comparisons. Decoder agreement applies only to the inputs and fields compared.

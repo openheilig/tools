@@ -1,10 +1,13 @@
 # Windows reference runs in a VM
 
-**Status:** Working procedure
+**Status:** Reference procedure recorded 2026-12-04 for the guest below.
 **Purpose:** Run your own Windows Sacred Gold install, or the 2001 Armalion
 prerelease, as a reference in a local virtual machine.
 
-Neither run is a distributable package or a pixel-parity oracle. Use your own
+These are original Windows programs, not tests of the Godot port on Windows.
+They do not replace the [Linux capture runner](../drive/README.md#native-001-observation)
+or qualify its build-specific observations. Neither run is a distributable
+package or a pixel-parity oracle. Use your own
 licensed install and keep the guest, its captures and its logs private. The
 procedures were verified on a Windows Server 2025 libvirt guest with QXL video
 and a 1024×768 RDP desktop. Substitute your own VM name, address, account and
@@ -12,6 +15,11 @@ install paths. Never put the guest password in a script or document; pass it
 through standard input from your own secret store.
 
 ## Shared setup
+
+The recorded commands assume an isolated test host and disposable guest.
+`-ac` disables X access control, `/cert:ignore` skips certificate checks and
+the `icacls` examples grant Modify to the guest's Users group, not only the
+interactive account. Do not copy those settings to a shared system.
 
 - **Video:** QXL. Standard VGA did not work.
 - **Renderer wrapper:** dgVoodoo2 2.87.3 (MS/x86 build). Output

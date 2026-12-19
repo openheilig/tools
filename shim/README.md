@@ -1,8 +1,8 @@
 # shim — LD_PRELOAD interposers
 
-**Status:** Working
-**Purpose:** Interpose on the retail process through its dynamic imports, with no
-recompilation and no instrumentation a 2005 binary would not survive.
+**Status:** Build-specific observers and historical preload helpers.
+**Purpose:** Supply input, capture presented frames and trace selected calls
+in an owned retail process. Some optional modes install hooks in memory.
 
 These 32-bit shims load into the retail `sacred` process. The binary is
 stripped and closed, but the shims use symbol interposition on dynamic imports.
@@ -10,7 +10,10 @@ stripped and closed, but the shims use symbol interposition on dynamic imports.
 | Source | What |
 |---|---|
 | `autopilot.c` | Scripted input, so the game can be driven headlessly and reproducibly. |
-| `native_route.c` | Hash-pinned passive native frame/state witness: owned passwd profile, signed cells/support namespace, live HP, quest/bindings and bounded same-instance item census. |
+| `native_route.c` | Presented-frame state samples and profile isolation. The runner checks the hash; the library alone does not establish identity. |
+| `native_*_trace.c` | Included trace sources for selected startup, talk, draw, navigation, gameplay, balance, cursor and font observations. |
+| `oracle_clock_precision.c` | Included opt-in pause correction. Changes the running process; not unmodified retail evidence. |
+| `native_font_trace_smoke.py` | Offline consumer of private font observations, not a capture driver. |
 | `xshim.c` | X11 interposition. |
 | `filetrace.c` | Trace file I/O — answers "is this mechanism actually used?" by measurement rather than by grep. |
 | `localetrace.c` | Same, for locale calls. |
@@ -22,10 +25,10 @@ stripped and closed, but the shims use symbol interposition on dynamic imports.
 sh shim/build.sh          # autopilot, xshim, filetrace, localetrace -> install/shim/
 ```
 
-`build.sh` does **not** build `sacredtrace.c`; it is compiled by hand when a
-run needs it. The built `.so` files stay in `install/shim/`, where `play.sh`'s
-`LD_LIBRARY_PATH` picks them up — they are runtime artefacts and rebuildable
-from here, so they are not tracked.
+Run from the tools checkout. [build.sh](build.sh) expects `install/shim/`
+**under that checkout** to exist and overwrites its four outputs. It does
+not consult `SACRED_INSTALL`, create the directory or build `sacredtrace.c`
+or `native_route.c`. The install and launcher are not supplied.
 
 The native-route path builds only the two observation libraries into a caller's
 private directory, without overwriting the install's allocator/runtime stack:
@@ -55,12 +58,11 @@ compiled libraries stay private. Rebuild to a new private binary directory
 instead of overwriting a library mapped by a running oracle.
 
 
-The sources live here rather than beside the retail binary because the install
-tree is denied wholesale by the workspace `.gitignore` — it holds ~16 GB of
-non-redistributable game data. These `.c` files ship nothing of the game's.
+Rebuild both libraries together for relay and frame-clock capture. Transport
+receipts show which inputs were delivered, not whether an objective succeeded.
 
 Front-ends that aim `autopilot.so` are in [../drive/](../drive/).
 
 ---
-Verified by: `parity/` sweeps run with and without each shim; a shim that changes the
-result it is measuring is a broken instrument.
+Verification: compare observations with and without instrumentation. Label
+corrected-clock runs separately; they cannot serve as the unmodified control.

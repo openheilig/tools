@@ -1,20 +1,18 @@
 # vk — mining the Russian Sacred communities
 
-**Status:** Working
-**Purpose:** Pull twenty years of public VK community discussion into one local,
-searchable corpus, because the Russian-language Sacred scene is where the
-modding knowledge went and none of it is on the open web.
+**Status:** Historical survey, August 2026. Counts and access results below
+describe those runs, not current service availability.
+**Purpose:** Collect public VK community discussion in a local, searchable
+corpus for leads on Sacred modding and world formats.
 
-The English-language record is empty on the things this project still needs. A
-targeted sweep of DarkMatters (the primary English forum, ~20 years indexed)
-returns **zero** rows for `sectors.wldx`, `triggers.pak`, `questcode` and
+A targeted sweep of DarkMatters (the primary English forum, ~20 years indexed)
+returned **zero** rows for `sectors.wldx`, `triggers.pak`, `questcode` and
 `GUI_SPELL`, and exactly one for `floor.pak` — a user asking for a tool, with no
 reply. The reason is documented rather than guessed: Ascaron forbade publishing
 format descriptions and sent cease-and-desist letters, so the one competent
 English RE crew never reached the world data.
 
-The Russian scene did not stop. Two of the five groups below are the **developer
-groups of mods that alter the layer this project is stuck on**.
+The survey included developer groups for mods that changed world data.
 
 | Group | id | What it is |
 |---|---|---|
@@ -27,12 +25,16 @@ groups of mods that alter the layer this project is stuck on**.
 Measured 2026-08-24: **10,472 wall posts and 52,623 topic comments** across the
 five.
 
+Examples from the parent of the tools checkout. Only `--selftest` skips
+token loading and uses an in-memory database. `--search` and `--links` also
+load the token before opening the local corpus.
+
 ```sh
 python3 tools/vk/mine.py --all               # everything, resumable
 python3 tools/vk/mine.py overlookers         # one group
 python3 tools/vk/mine.py --articles          # long-form articles (run after --all)
-python3 tools/vk/mine.py --links [--dump]    # every off-site url, by host
-python3 tools/vk/mine.py --search "floor.pak"
+python3 tools/vk/mine.py --links --dump      # every off-site url, by host
+python3 tools/vk/mine.py --search '"floor.pak"'
 python3 tools/vk/mine.py --selftest          # no token, no network
 ```
 
@@ -41,12 +43,14 @@ Measured 2026-08-25: **88,914 items and 12,913 attachments** — 10,472 posts,
 
 ## What is NOT collected
 
-**Wiki pages and the Files sections — blocked, not skipped.** Both need a *user*
-key; see below. At least **613 wiki-page links** appear in the corpus text
+**Wiki pages and the Files sections — blocked in the API survey.** Neither
+tested token type worked. At least **613 wiki-page links** appear in the corpus text
 (`vk.com/page-8640958_44473423`, `vk.com/page-21089257_31469447`, …) and none of
 that content is held. `sacredwiki` calls itself «Энциклопедия игры», so its wiki
-pages may be its principal content. Run `--wiki` and `--docs [--download]` once
-a user key exists.
+pages may be its principal content. [session.py](session.py) contains a
+separate browser-based reader using a dedicated profile and the same database.
+Its presence is not evidence that these pages or files were collected.
+Keep session data, downloads and the database outside this repository.
 
 **9,292 album photos and 362 videos, by decision.**
 
@@ -94,10 +98,9 @@ requested and `vkid.personal_info` was what came back. **VK ID does not grant th
 classic social scopes** (`docs`, `pages`, `groups`) at all, and the flows that
 used to — Authorization Code and Implicit — were disabled 25 June 2024.
 
-**Conclusion: wiki pages and the Files sections are unreachable through any
-supported API route.** `--wiki` and `--docs` are kept because they are correct
-and would run against a token that carried those scopes; nothing available today
-does.
+**Conclusion:** neither tested API route provided wiki pages or Files.
+`mine.py --wiki` and `--docs` remain in the source; obtaining a VK ID user
+token alone did not make them usable.
 
 So `--find-groups` needs `auth.py`, and even then may hit 1051. The corpus's own
 cross-references turn up no sixth Sacred community, but absence of evidence is
@@ -105,22 +108,21 @@ what that is.
 
 ## The token
 
-**A service access key is enough** — verified 2026-08-24 against `wall.get`,
+**A service access key worked for the survey** — verified 2026-08-24 against `wall.get`,
 `board.getTopics` and `board.getComments` on these open communities. This was
 worth verifying rather than assuming: VK's own docs now describe service keys as
 being for *"методы, предназначенные для работы с играми и мини-приложениями"*,
 and the `wall.get` method page was in maintenance when it was checked, so the
-docs could not settle it. They still read public community content.
+docs could not settle it.
 
-The key is read from `$VK_TOKEN`, or the file at `$VK_TOKEN_FILE`, or
-`../donotpublish/.vk-token`. **That last path is deliberate: it is inside the
-unpublished workspace.** This repository is published — never add a default that
-resolves inside it, and never commit a key. Nothing here writes to VK.
+Set `$VK_TOKEN` or point `$VK_TOKEN_FILE` at a private file. The fallback
+expects a separate local workspace. Never commit a key.
 
 ## What it stores, and why in SQLite
 
-`donotpublish/analysis/vk/vk.sqlite` — outside this repo, because it is other
-people's content and not ours to redistribute.
+`mine.py` fixes the `vk.sqlite` location outside this checkout. Review its
+`DB` setting before use. The corpus contains other people's content and is
+not ours to redistribute.
 
 | Table | Holds |
 |---|---|
@@ -129,9 +131,9 @@ people's content and not ours to redistribute.
 | `ft` | FTS5 index over the text, so Russian queries work |
 | `state` | one row per finished page |
 
-`attach` is a separate table on purpose. **Files are the point** and they do not
-live in a files section: `docs.get` and `photos.getAll` both return 0 for all
-five groups, while a 100-post sample of `sacred.srrp` alone carries 26 links, 5
+`attach` is separate because a failed Files query says nothing about post
+attachments. `docs.get` returned an error, not zero. A 100-post sample of
+`sacred.srrp` alone carried 26 links, 5
 docs (`.rar`, `.torrent`) and 129 photos as post attachments. A miner that only
 saved post text would have reported the groups as having no files at all.
 
@@ -155,4 +157,5 @@ in `AGENTS.md` applies to anything found here. A post saying how a format works
 is a lead to verify against the binary, never a citation.
 
 ---
-Verified by: `--selftest`, and the survey numbers above re-derived from the API.
+Verification: `--selftest` checks attachment storage and Cyrillic full-text
+search on a synthetic post. It does not verify access or refresh survey counts.

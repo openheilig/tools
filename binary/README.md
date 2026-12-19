@@ -28,10 +28,13 @@ its handlers.
 | `decompile_dump.py` | Bulk Hex-Rays decompilation of one binary via idalib: per-function pseudocode chunks + a manifest, per-function watchdog, database closed unsaved. Produced the `analysis/decomp/` corpus. |
 | `extract_vftables_idalib.py` | Export MSVC `??_7` vftable layouts (class, slot, target) from an IDA-analyzed PE — the Windows counterpart of `vtables.py`. |
 | `identity_join.py` | Merge every recovered identity for one binary (assert names, RTTI methods, IDA names, doc-derived roles) into one annotated `names.tsv`. |
+| `decompile_audit.py` | Audit text availability and diagnostics in a supplied corpus, not the correctness of the pseudocode. |
+| `reference_source.py` | Navigate a build-qualified local corpus database. Textual call references are not native control-flow edges. |
+| [`progress_report.py`](progress_report.py) | Render the research dashboard or check the recorded Linux expectations without writing a report. |
 
 Three of these are deliberately redundant: `opcodes.py` names an opcode from
 the handler it dispatches to, `opsem.py` from what the shipped scripts do with
-it, and `opcode_names.py` from what the compiler that emitted them called
+it, and `opcode_names.py` from what the compiler that emitted them called them.
 Agreement between the three is evidence; disagreement is a finding. For
 example, `opcode_names.py` refuted `opcodes.py`'s
 `atmo_rg` on opcodes 67, 75 and 76 (they are `SetVar`, `IncVar`, `DecVar`;
@@ -42,15 +45,14 @@ Naming rules are in
 
 ## Which binary — read this before trusting an address
 
-There are **three** LGP Linux binaries in this workspace and they are *not*
-interchangeable. Every address in `research/` is meaningless without knowing
-which one it came from.
+The tools refer to three distinct LGP Linux binaries. None is bundled.
+Check the build named in each finding before using an address.
 
 | File | md5 prefix | Used by |
 |---|---|---|
-| `install/sacred_orig` | `1e888a38` | `opcodes.py`, `tagwidths.py`, **and every address in `research/`** |
-| `install/sacred` = `lgp-2010/sacred-1.0.02-patched` | `a1230334` | `vtables.py`'s default argument |
-| `lgp-2010/sacred-1.0.02-final` | `952920ab` | the Ghidra project `sacred-re` |
+| `install/sacred_orig` | `1e888a38` | `opcodes.py`, `tagwidths.py`, original-build citations and `sacred-re` |
+| `install/sacred` = `lgp-2010/sacred-1.0.02-patched` | `a1230334` | `vtables.py` default; the dashboard and native route check a full SHA-256 |
+| `lgp-2010/sacred-1.0.02-final` | `952920ab` | second program in the Ghidra project `sacred-re` |
 
 `sacred_orig`'s `.rodata` sits exactly **`0x6ca0` higher** than the other two,
 so a `.rodata` address copied between builds can land on plausible-looking data
@@ -62,12 +64,59 @@ all: the same handler is `0x0826de28` in `sacred_orig` and `0x0826cf35` in
 
 `analysis/rtti/lgp_linux_vmethods.tsv` carries no binary in its name and is for
 `install/sacred`: 2413 of 2413 of its addresses are exact function entries
-there and 29 of 2413 are in `sacred_orig`. **`sacred_orig` is the citation
-standard.** Verify a finding there before writing it down, whatever tool found
-it.
+there and 29 of 2413 are in `sacred_orig`. Verify original-build citations on
+`sacred_orig`; keep patched-build results labelled separately.
+
+## RE progress dashboard
+
+The sibling checkout's `research/progress.md` combines two kinds of evidence:
+
+- `SNAPSHOT` in [progress_report.py](progress_report.py) records the
+  [August 15 identity census](https://github.com/openheilig/research/blob/main/engine/decompilation-coverage.md)
+  and [August 29 corpus measurements, audited October 12](https://github.com/openheilig/research/blob/main/engine/decompilation-corpus.md).
+  The 2,413 identified addresses out of 13,716 callables (17.6%) measure
+  recovered identities, not decompilation quality, confirmed behaviour or
+  game completion. The call-target scan is not included. Regeneration does
+  not repeat it, read the corpus or extract new numbers from those documents.
+- With a binary, the generator hashes the file and runs `ehframe_funcs.py`,
+  `vtables.py` and `assert_names.py` (requires `strings`). The December 14
+  expectations for patched Linux 1.0.02 are SHA-256 `8784ae11f876d1c7aeb2f9afeb4d721c8c6ac0c1788ac71b5d817095812528a4`,
+  8,530 unwind frames, 318 vtable classes, 3,136 raw slots and 130 assert
+  names. Raw slots can share a target. These checks read the file, not a
+  running game.
+
+From the tools checkout, check an owned binary without writing the dashboard,
+charts or history. `--check` exits 1 on a missing file or drift, including a
+hash mismatch.
+
+```sh
+python3 -B binary/progress_report.py --binary /path/to/owned/sacred --check
+```
+
+For a private preview, use an existing output directory and disable history:
+
+```sh
+python3 -B binary/progress_report.py --binary /path/to/owned/sacred \
+  --out /path/to/scratch/progress.md --no-history
+```
+
+Without `--check`, a missing binary produces a snapshot-only report and
+drift is a warning, not a failing exit. The generation date is not a new
+census date. With Matplotlib, the generator also writes snapshot charts
+`progress.png` and `progress.svg` beside the Markdown. Without it, the PNG
+link remains but no chart is refreshed.
+
+The defaults target `progress.md` and `progress-history.json` in a sibling
+`research/` checkout. `--out` **does not redirect history**. Unless disabled,
+history is read even in snapshot-only mode; a measured run writes it, replacing
+any entry with the same date and SHA-256. Use `--history PATH` to redirect it.
+The report links assume the research layout and may include the binary's
+relative path. Review generated content before sharing.
 
 ## Local workflow helpers
 
+- `godot_lsp.py` bridges stdio to a loopback recovery-mode editor, not a
+  gameplay session. Supply the project and runtime directories explicitly.
 - `openheilig-main.sh WORKSPACE PROFILE [OMP_ARGS...]` starts `omp` only
   when called explicitly. Relative profile paths resolve from `WORKSPACE`.
 - `phase_workflow.py --workspace ROOT --state WORKLIST` validates packet
@@ -81,16 +130,16 @@ Keep profiles, worklists, observations, and generated caches local.
 
 ## Running them
 
-They are cwd-relative: run from the workspace root, where `install/` is
-visible.
+From the tools checkout, give these readers an explicit path:
 
 ```sh
-python3 analysis/tools/binary/vtables.py install/sacred
-python3 analysis/tools/binary/ehframe_funcs.py install/sacred 0x8210b91
+python3 binary/vtables.py /path/to/owned/sacred
+python3 binary/ehframe_funcs.py /path/to/owned/sacred 0x8210b91
 ```
 
-`opcodes.py` shells out to `ehframe_funcs.py` beside it and imports
-`startcode.py` from [`../formats/`](../formats/).
+Legacy helpers are not all relocatable. `opcodes.py` invokes
+`analysis/tools/binary/ehframe_funcs.py` relative to the working directory;
+the [Ghidra wrapper](ghidra/) also assumes the historical workspace layout.
 
 ---
 Verified by: Its output is checked against a second binary before any claim is made --

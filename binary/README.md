@@ -153,7 +153,15 @@ there and 29 of 2413 are in `sacred_orig`. Verify original-build citations on
 
 ## RE progress dashboard
 
-The sibling checkout's `research/progress.md` combines two kinds of evidence:
+The sibling checkout's `research/progress.md` separates recovery, identity,
+semantic understanding, implementation and verified retail parity. It does
+not average them into an overall score.
+
+- The generator checks the original count against the October 19 effective
+  recovery receipt when present and reads the engine queue for work counts
+  and gate status. Without those files it labels the recovery snapshot and
+  omits queue counts. Campaign reach and the four opening pairs are dated
+  evidence from the engine status, not refreshed gameplay tests.
 
 - `SNAPSHOT` in [progress_report.py](progress_report.py) records the
   [August 15 identity census](https://github.com/openheilig/research/blob/main/engine/decompilation-coverage.md)
@@ -187,8 +195,8 @@ python3 -B binary/progress_report.py --binary /path/to/owned/sacred \
 Without `--check`, a missing binary produces a snapshot-only report and
 drift is a warning, not a failing exit. The generation date is not a new
 census date. With Matplotlib, the generator also writes snapshot charts
-`progress.png` and `progress.svg` beside the Markdown. Without it, the PNG
-link remains but no chart is refreshed.
+`progress.png` and `progress.svg` beside the Markdown. Without it, the report
+omits the image rather than embedding a stale chart.
 
 The defaults target `progress.md` and `progress-history.json` in a sibling
 `research/` checkout. `--out` **does not redirect history**. Unless disabled,

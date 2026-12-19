@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Render the OpenHeilig RE-progress dashboard (research/progress.md).
 
-Two data classes, never mixed:
+Keep dated measurements, local receipts and repeatable binary checks separate:
 
 * SNAPSHOT — dated measurements already published in
   research/engine/decompilation-coverage.md and decompilation-corpus.md.
   Reproducible by the documented routes; re-deriving the 13,716-callable
   census needs the call-target scan described there, which has no committed
   tool, so the census stays a dated snapshot.
+* LOCAL — read the retained recovery receipt and current work queue when
+  present. The queue counts work units, not comparable amounts of gameplay.
 * LIVE — what the cheap oracles in this directory produce right now against
   the binary: .eh_frame frames (ehframe_funcs.py), vtable classes/slots
   (vtables.py), assert-string names (assert_names.py). Reported with the
@@ -90,7 +92,7 @@ SNAPSHOT = {
         ("gold228-rus", 9636, 9615, 21, 15, "2,277 (23.6%)", "328 (2,072)"),
         ("sacredserver", 7653, 7236, 417, 1, "896", "not audited"),
         ("armalion-dec01", 8514, 8509, 5, 0, "957 (11.2%)", "145 (935)"),
-        ("armalion-us01", 7401, 7395, 6, 1, "787 (10.6%)", "127 (736)"),
+        ("armalion-us01", 7401, 7395, 6, 0, "787 (10.6%)", "127 (736)"),
         ("armalion-sep01", 7388, 7384, 4, 0, "786 (10.6%)", "127 (736)"),
         ("demo-usa", 8354, 8335, 19, 5, "1,889 (22.6%)", "200 (1,341)"),
     ],
@@ -208,97 +210,103 @@ def _panel(ax, title):
                  color=INK, pad=26)
 
 
-def render_chart(out_png, out_svg=None):
-    """Dashboard figure from SNAPSHOT. Returns None on success, else a note."""
+def progress(workspace=WORKSPACE, root=ROOT):
+    """Keep the original export audit distinct from later source accounting."""
+    corpus = SNAPSHOT["corpus"]
+    total = sum(row[1] for row in corpus)
+    nonempty = sum(row[2] for row in corpus)
+    warned = sum(row[4] for row in corpus)
+    if (total, nonempty, warned) != (74592, 73548, 38) or any(
+            n != text + missing or not 0 <= warnings <= text
+            for _, n, text, missing, warnings, *_ in corpus):
+        raise ValueError("inconsistent original export counts")
+
+    receipt = (workspace / "tmp/workflow-reference-20261016/full-oracle-source-20261019T065524246Z"
+               / "effective-source-final/verification.json")
+    executable, imports = 73640, 952  # retained October 19 verification, not new decompilation
+    if receipt.is_file():
+        data = json.loads(receipt.read_text())
+        executable = data["executable_original_records"]
+        imports = data["external_import_symbols_not_local_bodies"]
+        if (data["all_8_builds_present"] is not True
+                or data["all_original_records_have_complete_effective_source_form"] is not True
+                or data["original_records"] != total or executable + imports != total):
+            raise ValueError("effective recovery receipt does not cover the original inventory")
+
+    queue = root / "engine/docs/full-reimplementation-work-queue.json"
+    workload = "Work queue not available"
+    gates = "See the parity ledger"
+    if queue.is_file():
+        data = json.loads(queue.read_text())
+        units = {unit["id"]: unit["status"] for unit in data["units"]}
+        if len(units) != len(data["units"]):
+            raise ValueError("duplicate work queue unit")
+        statuses = list(units.values())
+        workload = "  ·  ".join(f"{statuses.count(k)} {k}" for k in sorted(set(statuses)))
+        gates = "  ·  ".join(f"{label}: {units[key]}" for label, key in (
+            ("R0", "R0-current-qualified-reference"), ("C0–C1", "C0-C1-strict-parity"),
+            ("Release", "W9-qualified-runtime-release")))
+    return dict(total=total, nonempty=nonempty, warned=warned, executable=executable,
+                imports=imports, receipt=receipt.is_file(), workload=workload, gates=gates)
+
+
+def render_chart(out_png, out_svg, metrics):
+    """Render the same evidence as the Markdown, without a composite score."""
     try:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        from matplotlib.patches import Patch
     except ImportError:
         return "chart skipped: matplotlib not installed"
 
     s = SNAPSHOT
-    ident, ops, ar, cm = (s["identity"], s["opcode_semantics"],
-                          s["identity"]["assert_route"], s["class_matrix"])
-    unidentified = ident["callables_union"] - ident["identified"]
-    op_pct = ops["named_by_behaviour_table"] / ops["opcodes_total"] * 100
-
+    ident, ops = s["identity"], s["opcode_semantics"]
+    total = metrics["total"]
     fig = plt.figure(figsize=(12, 8), dpi=130)
     fig.patch.set_facecolor("white")
 
-    # Title + hero stat cards
-    fig.text(0.045, 0.975, "RE progress — Sacred / Armalion decompilation",
-             fontsize=15, fontweight="bold", color=INK, va="top")
-    fig.text(0.045, 0.933, "retail Linux engine linux1002 · living document, "
-             "regenerated from live oracles", fontsize=9, color=MUTED, va="top")
-    cards = [
-        (f"{ident['identified_pct']}%", "callables identified",
-         f"{ident['identified']:,} of {ident['callables_union']:,} · vtable + assert + doc routes"),
-        (f"{ops['records_covered_pct']:.0f}%", "script records covered",
-         f"{ops['script_records_total']:,} records · {ops['opcodes_total']} opcodes"),
-        (f"{op_pct:.1f}%", "opcodes named",
-         f"{ops['named_by_behaviour_table']} of {ops['opcodes_total']} · unnamed have zero records"),
-        (f"{cm['distinct_classes']}", "RTTI class names",
-         f"across {cm['builds']} builds · Linux∩Windows agree 323/325"),
-    ]
-    for i, (big, cap, sub) in enumerate(cards):
-        x = 0.045 + i * 0.24
-        fig.text(x, 0.845, big, fontsize=22, fontweight="bold",
-                 color=NAMED if i < 3 else INK, va="top")
-        fig.text(x, 0.762, cap, fontsize=9.5, color=INK, va="top")
-        fig.text(x, 0.727, sub, fontsize=7.5, color=MUTED, va="top")
+    def text(x, y, label, size=10, color=INK, bold=False):
+        fig.text(x, y, label, fontsize=size, color=color, va="top",
+                 fontweight="bold" if bold else "normal")
 
-    legend = [Patch(color=NAMED, label="named"),
-              Patch(color=UNKNOWN, label="unknown"),
-              Patch(color=FULL, label="fully covered")]
+    text(.045, .963, "OpenHeilig  /  Recovery, implementation and retail parity", 17, bold=True)
+    text(.045, .914, f"Generated {date.today()}   ·   Each measure has a different scope. There is no overall completion score.", 10, MUTED)
+    text(.045, .839, "100% accounted for", 23, FULL, True)
+    text(.045, .778, f"{total:,} retained records across eight builds", 11, bold=True)
+    text(.045, .743, f"{metrics['executable']:,} executable entries + {metrics['imports']:,} external imports", 10)
+    text(.045, .704, "October 19 recovery includes native interfaces and disassembly, not just C.", 9, MUTED)
 
-    # Left panel: named vs unknown per axis (each bar normalized to its own total)
-    ax = fig.add_axes([0.30, 0.26, 0.22, 0.34])
-    _panel(ax, "Named vs unknown — linux1002")
     rows = [
-        ("Script records", ops["script_records_total"], ops["script_records_total"]),
-        ("Script opcodes", ops["named_by_behaviour_table"], ops["opcodes_total"]),
-        ("Assert strings", ar["distinct_names"], ar["strings_in_rodata"]),
-        ("Callables", ident["identified"], ident["callables_union"]),
+        ("Original nonempty exports", metrics["nonempty"], total),
+        ("Linux callable identities", ident["identified"], ident["callables_union"]),
+        ("Static script records", ops["script_records_total"], ops["script_records_total"]),
+        ("Behaviour-table names", ops["named_by_behaviour_table"], ops["opcodes_total"]),
     ]
-    entries = []
-    for i, (label, named, total) in enumerate(rows):
-        y = len(rows) - 1 - i
-        _row(ax, y, named, total, named / total * 100 if total else 0)
-        entries.append((y, f"{label}\n{named:,} / {total:,}"))
-    _labels(ax, entries)
-    ax.set_ylim(-0.7, len(rows) - 0.3)
-    ax.legend(handles=legend, loc="lower right", bbox_to_anchor=(1.0, -0.40),
-              ncol=3, frameon=False, fontsize=7.5)
+    ax = fig.add_axes([.755, .666, .20, .195])
+    _panel(ax, "Measured coverage")
+    for y, (_, n, count) in enumerate(reversed(rows)):
+        _row(ax, y, n, count, 100 * n / count)
+    _labels(ax, [(y, f"{label}   {n:,} / {count:,}") for y, (label, n, count) in enumerate(reversed(rows))])
 
-    # Right panel: decompilation corpus, best-named functions per build
-    ax2 = fig.add_axes([0.685, 0.26, 0.275, 0.34])
-    _panel(ax2, "Corpus — best-named functions per build")
-    corpus = sorted(
-        ((label, funcs, int(named.split()[0].replace(",", "")))
-         for label, funcs, _ne, _nu, _wa, named, _vt in s["corpus"]),
-        key=lambda r: r[2], reverse=True)
-    entries = []
-    for i, (label, funcs, named) in enumerate(corpus):
-        y = len(corpus) - 1 - i
-        _row(ax2, y, named, funcs, named / funcs * 100)
-        entries.append((y, f"{label}\n{named:,} / {funcs:,}"))
-    _labels(ax2, entries)
-    ax2.set_ylim(-0.7, len(corpus) - 0.3)
-
-    # Agreement strip + caveat footer
-    fig.text(0.045, 0.155,
-             "Cross-source agreement: symbol catalogue 34/131 names · RTTI walk "
-             "18/130 (class agrees 18/18) · string-frame disagreement 4/35",
-             fontsize=8, color=MUTED)
-    fig.text(0.045, 0.085,
-             "identified ≠ decompiled ≠ semantically correct — no recovered name "
-             "behaviour-confirmed yet (0).", fontsize=9.5, fontweight="bold", color=INK)
-    fig.text(0.045, 0.048,
-             "measured 2026-12-14 · linux1002 sha256 8784ae11f876d1c7… · "
-             "tools/binary/progress_report.py", fontsize=8, color=MUTED)
-
+    sections = [
+        ("Semantic understanding", "Not measured globally",
+         "Every counted script record has an opcode interpretation. Native function semantics have no equivalent census.",
+         "The August naming study confirmed 0 recovered names by behaviour. That is not a count of verified mechanics."),
+        ("Implementation", "Playable early alpha",
+         "Ordinary play: Ancaria Quest 44 and Underworld Quest 32. Prepared Dwarf fixture: Quest 37 reload.",
+         "Queue units, not game coverage:  " + metrics["workload"]),
+        ("Verified retail parity", "Not qualified",
+         "Four matched opening pairs: HP, support and motion agreed in 4/4. Exact RGB frames agreed in 0/4.",
+         metrics["gates"]),
+    ]
+    for i, (label, status, detail, note) in enumerate(sections):
+        y = .589 - .171 * i
+        fig.add_artist(plt.Line2D([.045, .955], [y + .028] * 2, color=UNKNOWN, lw=1))
+        text(.045, y, label, 12, bold=True)
+        text(.343, y, status, 12, NAMED, True)
+        text(.045, y - .045, detail)
+        text(.045, y - .083, note, 9.5, MUTED)
+    text(.045, .067, "Linux identities: 15 Aug 2026    /    Original export audit: 12 Oct    /    Recovery: 19 Oct    /    Route evidence: Dec 2026", 9, MUTED)
     out_png.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_png, facecolor="white")
     if out_svg:
@@ -335,7 +343,7 @@ def append_history(path, live, drift):
 # --- Markdown rendering -----------------------------------------------------
 
 
-def render(live, drift, history, binary_path):
+def render(live, drift, history, binary_path, metrics, chart):
     s = SNAPSHOT
     ident = s["identity"]
     ops = s["opcode_semantics"]
@@ -344,23 +352,55 @@ def render(live, drift, history, binary_path):
 
     lines = []
     a = lines.append
-    a("# RE progress — Sacred / Armalion decompilation")
+    a("# OpenHeilig — recovery, implementation and retail parity")
     a("")
-    a("**Status:** Living document — regenerated by `tools/binary/progress_report.py`.")
-    a(f"**Last generated:** {today}"
-      + (f" · live oracles run against `{binary_path.name}`" if live else " · snapshot only (binary not available)"))
+    a(f"Generated {today} · " + ("binary checks run" if live else "binary unavailable; dated evidence only"))
     a("")
-    a("> **How to read this.** *Identified* means an address recovered an identity —")
-    a("> a vtable slot, an assert string, an IDA name or a doc-derived role. It does")
-    a("> **not** mean decompiled, and not semantically correct. The decompilation")
-    a("> corpus makes pseudocode available; availability is not understanding. **No")
-    a("> recovered name has been confirmed by behaviour yet.** Details and methods:")
-    a("> [decompilation-coverage.md](engine/decompilation-coverage.md) and")
-    a("> [decompilation-corpus.md](engine/decompilation-corpus.md).")
+    a("**The retained inventory is accounted for. The game is not finished.** "
+      f"The {ident['identified_pct']}% figure measures recovered Linux callable identities in August, not overall progress.")
     a("")
-    a("![RE progress dashboard](progress.png)")
+    if chart:
+        a("![Recovery, script coverage, playable reach and retail comparisons](progress.png)")
+        a("")
+    n = metrics["total"]
+    bodies = metrics["nonempty"]
+    a("## Source recovery · eight retained builds")
     a("")
-
+    a("| Evidence | Result | Meaning |")
+    a("|---|---:|---|")
+    a(f"| October 19 effective inventory | {n:,} / {n:,} (100%) | Every original record has a source form or an external interface. |")
+    a(f"| Executable entries | {metrics['executable']:,} | Includes disassembly where C pseudocode was not appropriate. |")
+    a(f"| External imports | {metrics['imports']:,} | Identified as external, not reconstructed local implementations. |")
+    a(f"| Original exports with text | {bodies:,} / {n:,} ({100*bodies/n:.1f}%) | Includes {metrics['warned']} warnings; {n-bodies:,} original nulls remain recorded. |")
+    a("")
+    a(("Counts checked against the October 19 verification receipt." if metrics["receipt"] else "Using the dated recovery snapshot; local receipt unavailable.")
+      + " This is not a new corpus audit. See [recovery and mapping](../engine/docs/workflow.md#complete-retained-build-recovery-and-mapping), "
+      "[original exports](engine/decompilation-corpus.md) and [identity methods](engine/decompilation-coverage.md).")
+    a("")
+    a("## Semantic understanding")
+    a("")
+    a("**No whole-engine percentage is available.** The static script census covers "
+      f"{ops['script_records_total']:,} records. It does not show which branches execute or whether the port reproduces every effect. "
+      "[Combat](engine/combat-formulas.md) has live checks for specific calculations. "
+      "The identity study’s zero confirmed names does not mean zero verified behaviours.")
+    a("")
+    a("## Implementation · playable early alpha")
+    a("")
+    a("December 2026 [route evidence](../engine/docs/development-status.md): ordinary Seraphim play reached "
+      "Ancaria Quest 44; ordinary Dwarf play reached Underworld Quest 32. A prepared 4.8 session "
+      "verified pirate victory and the Quest 37 reload. Neither campaign ending is qualified.")
+    a("")
+    a(f"**[Work queue](../engine/docs/full-reimplementation-work-queue.json):** {metrics['workload']}. "
+      "Units vary in size and include research and testing. They are not a percentage of the game.")
+    a("")
+    a("## Verified retail parity · not qualified")
+    a("")
+    a("In four matched Linux opening pairs, HP, support and motion agreed in all four. "
+      "Two middle positions differed by `(1,2)` native units. **0/4 frames matched exactly in RGB.** "
+      "Repeatable engine runs are not comparisons against retail. See the [parity ledger](../engine/docs/parity-ledger.md).")
+    a("")
+    a(metrics["gates"])
+    a("")
     # Identity coverage
     a("## Identity coverage — retail Linux engine")
     a("")
@@ -399,8 +439,8 @@ def render(live, drift, history, binary_path):
     a(f"- Armalion symbol catalogue: {cc['armalion_catalogue_agreement']}")
     a(f"- RTTI vtable walk at the same address: {cc['rtti_vtable_walk_agreement']}")
     a(f"- String-frame disagreement: {cc['string_frame_disagreement']}")
-    a(f"- **Behavioural confirmation: {ident['behavioural_confirmations']}.** "
-      "Until a name survives a live observation, this page reports methods and rankings, not established facts.")
+    a(f"- **Recovered names confirmed by behaviour in the August census: {ident['behavioural_confirmations']}.** "
+      "This is not a count of all behaviour tests.")
     a("")
 
     # Script semantics
@@ -412,12 +452,11 @@ def render(live, drift, history, binary_path):
     a(f"| Named by the behaviour table | {ops['named_by_behaviour_table']} |")
     a(f"| Named by the compiler's own keyword table | {ops['named_by_compiler_table']} |")
     a(f"| Unnamed — and with **zero records** in the shipped scripts | {ops['unnamed_with_zero_records']} |")
-    a(f"| Script records the game actually runs | {ops['script_records_total']:,} |")
+    a(f"| Static records counted in shipped scripts | {ops['script_records_total']:,} |")
     a(f"| **Records covered by a recovered meaning** | **{ops['records_covered_pct']:.0f}%** |")
     a("")
     a("The three naming oracles (handler dispatch, observed behaviour, compiler keywords)")
-    a("are deliberately redundant; agreement between them is evidence. Opcode semantics is")
-    a("**not a bottleneck** — every record the shipped scripts execute has a recovered meaning.")
+    a("are deliberately redundant. See the [script findings](formats/script-bytecode.md) for operand and execution limits.")
     a("")
 
     # Corpus
@@ -457,7 +496,7 @@ def render(live, drift, history, binary_path):
     a("")
 
     # Live verification
-    a("## Live oracle verification")
+    a("## Binary checks · static file measurements, not gameplay")
     a("")
     if live:
         exp = s["live_expectations"]
@@ -545,6 +584,7 @@ def main():
     elif not args.check:
         print(f"note: binary not found at {args.binary}; rendering snapshot only", file=sys.stderr)
 
+    metrics = progress()
     if args.check:
         if live is None:
             print(f"CHECK FAILED: binary not found at {args.binary}", file=sys.stderr)
@@ -557,12 +597,12 @@ def main():
         print("check passed: all live oracles agree with recorded expectations")
         return 0
 
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    note = render_chart(args.out.parent / "progress.png", args.out.parent / "progress.svg", metrics)
     history = [] if args.no_history else (
         append_history(args.history, live, drift) if live else load_history(args.history))
-    args.out.write_text(render(live, drift, history, args.binary))
+    args.out.write_text(render(live, drift, history, args.binary, metrics, not note))
     print(f"wrote {args.out}")
-    note = render_chart(args.out.parent / "progress.png",
-                        args.out.parent / "progress.svg")
     if note:
         print(f"note: {note}", file=sys.stderr)
     else:

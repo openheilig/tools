@@ -69,5 +69,15 @@ class RestoreTraceTests(unittest.TestCase):
         self.assertEqual(self.nas.read_bytes(), self.payload)
 
 
+    def test_trace_outside_evidence_root_is_refused(self):
+        bound = self.root / 'bounded'
+        bound.mkdir()
+        result = subprocess.run(['/usr/bin/python3', '-B', str(CLI), str(self.manifest), 'walk.trace',
+                                 '--evidence-root', str(bound)], capture_output=True, text=True)
+        self.assertIn('trace destination outside', result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.target.exists())
+
+
 if __name__ == '__main__':
     unittest.main()

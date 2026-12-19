@@ -40,7 +40,7 @@ class ChestComparisonTests(unittest.TestCase):
             chest.new_chapel_loot(state, {10})
 
     def test_one_claim_only_in_concurrent_hosts(self):
-        with tempfile.TemporaryDirectory(dir=chest.ROOT / 'tmp') as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'claim.json'
             def claim(i):
                 try:

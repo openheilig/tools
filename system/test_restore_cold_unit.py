@@ -55,6 +55,16 @@ class RestoreTests(unittest.TestCase):
         return subprocess.run(['/usr/bin/python3', '-B', str(CLI), str(self.manifest_path),
                                '--cache-root', str(self.cache)], capture_output=True, text=True)
 
+    def test_cache_outside_evidence_root_is_refused(self):
+        bound = self.root / 'bounded'
+        bound.mkdir()
+        result = subprocess.run(['/usr/bin/python3', '-B', str(CLI), str(self.manifest_path),
+                                 '--evidence-root', str(bound), '--cache-root', str(self.cache)],
+                                capture_output=True, text=True)
+        self.assertIn('cache must stay inside', result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.cache.exists())
+
     def run_original_restore(self):
         return subprocess.run(['/usr/bin/python3', '-B', str(CLI), str(self.manifest_path),
                                '--cache-root', str(self.cache), '--original-path'],

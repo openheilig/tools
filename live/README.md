@@ -1,13 +1,13 @@
 # live — the running process
 
-**Status:** Working
+**Status:** Historical, build-specific diagnostics. `gdb_run.sh` has a known failure.
 **Purpose:** Answer what static tools cannot: whether a mechanism is used, what the engine
 really reads, and what it does when a read comes up short.
 
-What the static tools cannot answer: whether a mechanism is *used*, what the
-engine actually reads, and what it does when a read comes up short. These
-attach to the running retail game — or, in `altest.c`'s case, to the machine
-the game has to run on.
+Some scripts launch or inspect a live process and reuse fixed files under
+`/tmp`. `save_patch.py` and `patch_1002.py` work on files, not a running
+game. Use separate private output copies. `altest.c` tests the audio device
+through the owned OpenAL library, not through gameplay.
 
 | Tool | What |
 |---|---|
@@ -21,15 +21,19 @@ the game has to run on.
 | `log_timeline.sh` | Launch once and sample the debug log on an interval. |
 | `altest.c` | Can the bundled OpenAL open an output device on this machine? Asks the library directly, outside the engine. |
 
+To run Windows Sacred Gold or the 2001 Armalion prerelease as a reference in a
+local VM, see [vm-oracles.md](vm-oracles.md).
+
 `patch_1002.py` ships the compatibility patches only. The activation sites are
 kept out of this repository on purpose — see the note at the end of
 [../README.md](../README.md).
 
-`altest` is compiled output and untracked:
+`altest` is compiled output and untracked. From the tools checkout, with
+`SACRED_INSTALL` set to the owned installation and a private output directory:
 
 ```sh
-gcc -m32 -o analysis/tools/live/altest analysis/tools/live/altest.c \
-    -Iinstall/include -Linstall/lib/lib1 -lopenal
+gcc -m32 -o /path/to/scratch/altest live/altest.c \
+    -I"$SACRED_INSTALL/include" -L"$SACRED_INSTALL/lib/lib1" -lopenal
 ```
 
 To drive the game while these watch it, see [../drive/](../drive/) and

@@ -35,7 +35,8 @@ class EngineGuardTests(unittest.TestCase):
         self.private = self.root / 'donotpublish'
         oracle = self.private / 'tmp/m001-oracle'
         binary = oracle / 'tools/binary'
-        binary.mkdir(parents=True)
+        oracle.mkdir(parents=True)
+        (self.private / 'analysis/vendor').mkdir(parents=True)
         self.env = dict(PATH=os.environ['PATH'], HOME=tmp.name, GIT_CONFIG_NOSYSTEM='1',
                         GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='test@example.invalid',
                         GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='test@example.invalid')
@@ -44,8 +45,32 @@ class EngineGuardTests(unittest.TestCase):
         self.upstream = self.root / 'upstream.git'
         self.guard = binary / 'engine_guard.py'
         self.launcher = binary / 'openheilig-main.sh'
+        for name, file in [('research', 'formats/example.md'), ('tools', 'binary/example.py')]:
+            public = self.root / name
+            dev = oracle / name
+            self.git(self.root, 'init', '-q', '-b', 'main', public)
+            (public / file).parent.mkdir()
+            (public / file).write_text('original\\n')
+            self.git(public, 'add', file)
+            self.record(public, 'published')
+            upstream = self.root / (name + '.git')
+            self.git(self.root, 'clone', '-q', '--bare', public, upstream)
+            self.git(public, 'remote', 'add', 'origin', upstream)
+            self.git(public, 'fetch', '-q', 'origin')
+            self.git(public, 'worktree', 'add', '-q', '-b', 'integration/' + name, dev)
+            for path in (public, dev):
+                (path / file).write_text('reviewed\\n')
+            self.git(dev, 'add', file)
+            self.record(dev, 'snapshot')
+            for state in ('main', 'candidate'):
+                self.git(dev, 'update-ref', f'refs/backup/{name}-20261219/{state}-working-state', 'HEAD')
         for path in (self.guard, self.launcher):
             shutil.copy2(BINARY / path.name, path)
+        self.git(oracle / 'tools', 'add', 'binary')
+        self.record(oracle / 'tools', 'private guard')
+        (self.root / 'tools/.git/info/exclude').write_text('/vendor\\n')
+        (self.private / 'analysis/tools').symlink_to('../../tools')
+        (self.private / 'shim').symlink_to('../tools/shim')
         self.git(self.root, 'init', '-q', '-b', 'main', self.public)
         (self.public / 'main.gd').write_text('extends Node\n')
         self.git(self.public, 'add', 'main.gd')
@@ -68,6 +93,25 @@ class EngineGuardTests(unittest.TestCase):
         (self.private / '.omp').mkdir()
         (self.private / '.omp/main-workflow.json').write_text('{}')
         self.command(self.root, self.guard, 'install')
+
+    def test_research_and_tools_have_independent_guards_and_exports(self):
+        for name, file in [('research', 'formats/example.md'), ('tools', 'binary/example.py')]:
+            public = self.root / name
+            dev = self.private / 'tmp/m001-oracle' / name
+            self.record(public, 'forbidden', ok=False)
+            self.record(dev, 'allowed')
+            self.git(dev, 'push', 'origin', 'HEAD:refs/heads/export', ok=False)
+            self.git(dev, 'branch', 'split', ok=False)
+            (public / file).write_text('drift\\n')
+            self.doctor(ok=False)
+            (public / file).write_text('reviewed\\n')
+            digest = self.doctor('--repo', name, 'review', file).split()[-1].decode()
+            patch = self.doctor('--repo', name, 'export', '--approve', digest, file)
+            self.assertEqual(Path(patch.decode().strip()).name, name + '.patch')
+        self.assertEqual((self.private / 'analysis/tools').resolve(), self.guard.parents[1])
+        self.assertEqual((self.private / 'analysis/formats').resolve(), self.private / 'tmp/m001-oracle/research/formats')
+        self.doctor('--repo', 'tools', 'review', 'binary/engine_guard.py', ok=False)
+        self.doctor('--repo', 'research', 'review', 'log/autoresearch-results.tsv', ok=False)
 
     def test_only_integration_checkout_can_commit(self):
         self.doctor()

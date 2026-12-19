@@ -81,6 +81,18 @@ class CaptureBudgetTests(unittest.TestCase):
             self.assertFalse(out.exists())
 
 
+class PresentedFrameClockTests(unittest.TestCase):
+    def test_samples_must_match_checkpoint_receipts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "frame-clock.tsv"
+            path.write_text("4\t100\t8\t1000\t16\t1\t2\t2\n5\t116\t9\t1016\t16\t2\t3\t3\n")
+            receipts = {4: (100, 1, 2, 2), 5: (116, 2, 3, 3)}
+            self.assertEqual(route.frame_clock_summary(path, receipts)["rows"], 2)
+            receipts[5] = (116, 2, 3, 2)
+            with self.assertRaisesRegex(ValueError, "does not join its checkpoint input receipt"):
+                route.frame_clock_summary(path, receipts)
+
+
 class ClockContextTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=SCRATCH)

@@ -1671,9 +1671,11 @@ class RelaySession:
 
 
 def measure_runtime_content(install, output, private_home, private_tmp):
-    workspace = TOOLS_ROOT.parents[2]
-    script = workspace / "tmp/milestone-0.0.1-qualification/reverse/measure_runtime_content.gd"
+    script = Path(os.environ.get("OPENHEILIG_CONTENT_MEASURER",
+        TOOLS_ROOT.parents[2] / "tmp/milestone-0.0.1-qualification/reverse/measure_runtime_content.gd")).resolve(strict=True)
     engine = TOOLS_ROOT.parent / "engine"
+    if not script.is_file() or script.suffix != ".gd" or not (engine / "project.godot").is_file():
+        raise ValueError("runtime content measurement requires a Godot script and sibling engine checkout")
     environment = dict(os.environ, HOME=str(private_home), TMPDIR=str(private_tmp))
     environment.pop("LD_PRELOAD", None)
     try:
@@ -1706,6 +1708,48 @@ def check_capture_space(out, duration, frames, trace, bridge):
         mib += 12 * 128
     if shutil.disk_usage(parent).free < (4096 + mib) * 1048576:
         raise ValueError(f"insufficient space for whole capture ({mib} MiB estimate plus 4 GiB reserve)")
+
+
+def frame_clock_summary(path, receipts):
+    first, last = min(receipts), max(receipts)
+    previous = None
+    frame_gaps = tick_gaps = resets = count = 0
+    matched = set()
+    with path.open(encoding="ascii") as stream:
+        for line in stream:
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) != 8 or any(not value.isdecimal() for value in fields):
+                raise ValueError("malformed native frame clock row")
+            frame, at, tick, stamp, elapsed, completed, queued, drained = map(int, fields)
+            if not frame or not stamp or drained > queued or tick >= 2**32:
+                raise ValueError("invalid native frame clock operands")
+            if frame < first or frame > last:
+                continue
+            count += 1
+            if previous is not None:
+                old_frame, old_at, old_tick, old_stamp, old_counts = previous
+                if frame <= old_frame or at < old_at or stamp < old_stamp \
+                        or any(a < b for a, b in zip((completed, queued, drained), old_counts)):
+                    raise ValueError("native frame clock or input receipts moved backward")
+                frame_gaps += frame - old_frame - 1
+                if tick < old_tick:
+                    resets += 1
+                elif tick == old_tick and stamp != old_stamp:
+                    raise ValueError("unchanged native update counter emitted a new timestamp")
+                elif tick == old_tick + 1 and stamp - old_stamp != elapsed:
+                    raise ValueError("native frame clock interval disagrees with consecutive timestamps")
+                elif tick > old_tick + 1:
+                    tick_gaps += tick - old_tick - 1
+            previous = frame, at, tick, stamp, (completed, queued, drained)
+            if frame in receipts:
+                if receipts[frame] != (at, completed, queued, drained):
+                    raise ValueError("native frame clock does not join its checkpoint input receipt")
+                matched.add(frame)
+    if matched != receipts.keys():
+        raise ValueError("native frame clock is missing a checkpoint")
+    return {"file": path.name, "sha256": sha256(path), "first_frame": first,
+            "last_frame": last, "rows": count, "missing_presented_frames": frame_gaps,
+            "unobserved_updates": tick_gaps, "counter_resets": resets}
 
 
 def main():
@@ -1751,6 +1795,7 @@ def main():
         help="permit-bound read-only provider metadata; dedicated caller owns once-only authorization")
     parser.add_argument("--writer-probe", type=Path,
         help="permit-bound passive writer config; consolidated caller owns the once-only source authorization")
+    parser.add_argument("--frame-clock", action="store_true", help="retain guarded native clock samples at each presented frame")
     args = parser.parse_args()
     if args.mouse_hold_max_ms is not None and not 1 <= args.mouse_hold_max_ms <= 3600000:
         raise ValueError("owned mouse hold ceiling must be 1..3600000 milliseconds")
@@ -1915,6 +1960,8 @@ def main():
         environment.update(SACRED_RUN_ID=run_id,
             SACRED_CONTENT_SHA256=content_before["identity"]["sha256"],
             SACRED_INPUT_SETTINGS_SHA256=input_settings_sha256)
+    if args.frame_clock:
+        environment["SACRED_ROUTE_CLOCK"] = str(out / "frame-clock.tsv")
     command = [str(launcher), "--windowed", "--nodialog"]
     if writer_config is not None:
         command = writer_watch.debugger_command(command, args.writer_probe)
@@ -2124,6 +2171,7 @@ def main():
         if len(delivered) != len(steps) or any(int(at) < step["ms"] or action != step["action"] for (at, action), step in zip(delivered, steps)):
             raise ValueError("native input dispatch is missing, reordered or early")
         previous_frame = -1
+        clock_receipts = {}
         final_captures, retirement_states = [], []
         for index, ms in enumerate(shots):
             capture, state = validate_capture(out, ms, steps, previous_frame, context,
@@ -2161,6 +2209,10 @@ def main():
                     raise ValueError("native snapshot belongs to another measured input/run identity")
             previous_frame = state["frame"]
             final_captures.append(capture)
+            if args.frame_clock:
+                counts = state["input"]
+                clock_receipts[previous_frame] = (state["actual_ms"], counts["completed_steps"],
+                                                 counts["queued_events"], counts["delivered_events"])
             if validate_retained_lifecycles(state):
                 retirement_states.append(state)
         if retirement_states:
@@ -2168,6 +2220,10 @@ def main():
                 raise ValueError("retirement lacks its owning gameplay source trace")
             with (out / "gameplay-trace.jsonl").open() as stream:
                 validate_retirement_source_joins(retirement_states, (json.loads(line) for line in stream))
+        if args.frame_clock:
+            if not clock_receipts:
+                raise ValueError("frame-clock sampling requires at least one checkpoint")
+            report["frame_clock"] = frame_clock_summary(out / "frame-clock.tsv", clock_receipts)
         report["captures"] = final_captures
         if provider_capture is not None:
             metadata = relay_json(provider_path.read_text())

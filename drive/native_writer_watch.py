@@ -16,7 +16,7 @@ import struct
 import subprocess
 import time
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(os.environ.get("OPENHEILIG_WRITER_WORKSPACE", Path(__file__).resolve().parents[4])).resolve(strict=True)
 FIELDS = ((344, 4), (348, 4), (881, 1))
 TAIL = 64
 CHANGE_CAP = 65536

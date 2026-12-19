@@ -14,7 +14,7 @@ import unittest
 import threading
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[5]
+ROOT = Path(os.environ.get("OPENHEILIG_WRITER_WORKSPACE", Path(__file__).resolve().parents[5])).resolve()
 DRIVE = Path(__file__).resolve().parents[1]
 
 
@@ -36,7 +36,7 @@ class NativeWriterWatchTests(unittest.TestCase):
         driver_spec.loader.exec_module(driver)
         self.stop_parent = driver.stop_owned
         if not hasattr(type(self), 'compiled'):
-            type(self).compiled = tempfile.TemporaryDirectory(dir=ROOT / 'tmp')
+            type(self).compiled = tempfile.TemporaryDirectory()
             base = Path(type(self).compiled.name)
             type(self).fixture = base / 'writer-probe'
             subprocess.run(['/usr/bin/gcc', '-m32', '-O0', '-g', '-fPIE', '-pie',
@@ -47,7 +47,7 @@ class NativeWriterWatchTests(unittest.TestCase):
             text = subprocess.check_output(['/usr/bin/nm', '--defined-only', '--format=posix', str(self.fixture)], text=True)
             type(self).symbols = {row.split()[0]: int(row.split()[2], 16) for row in text.splitlines()
                 if row.split()[0] in ('navigation_frame', 'navigation_press_serial')}
-        self.temp = tempfile.TemporaryDirectory(dir=ROOT / 'tmp')
+        self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.output = self.root / 'run'
@@ -88,6 +88,7 @@ class NativeWriterWatchTests(unittest.TestCase):
         environment = {k: v for k, v in os.environ.items()
             if not k.startswith(('SACRED_', 'OPENHEILIG_WRITER_')) and k not in ('LD_PRELOAD', 'LD_LIBRARY_PATH')}
         environment['TMPDIR'] = str(self.root)
+        environment['OPENHEILIG_WRITER_WORKSPACE'] = str(ROOT)
         process = subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL,
             stdout=stdout, stderr=stderr, pass_fds=(request_read, reply_write), start_new_session=True)
         os.close(request_read)

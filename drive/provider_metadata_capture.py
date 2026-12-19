@@ -13,15 +13,20 @@ import tempfile
 import time
 
 sys.dont_write_bytecode = True
-ROOT = Path(__file__).resolve().parents[4]
-spec = importlib.util.spec_from_file_location('provider_capture_gate',
-    ROOT / 'tmp/milestone-0.0.1-qualification/reverse/drive_consolidated_capture.py')
-gate = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(gate)
-route, need = gate.route, gate.need
+ROOT: Path
+GATE: Path
+SCRATCH: Path
+gate: object
+route: object
+DRIVE = Path(__file__).resolve().parent
 
 
-def runtime_source_bindings(freeze, build):
+def need(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def runtime_source_bindings(freeze, build, root, source_gate):
     bindings = []
     for native in freeze['native_build_inputs']:
         snapshots = {row['snapshot'] for row in freeze['inputs']
@@ -32,8 +37,8 @@ def runtime_source_bindings(freeze, build):
              'selected runtime source snapshot escapes its build')
         snapshot = build / relative
         need(snapshot.resolve().is_relative_to(build.resolve()), 'selected runtime source snapshot leaves its build')
-        binding = {'file': str(snapshot.relative_to(ROOT)), 'sha256': native['sha256']}
-        gate.file_binding(binding)
+        binding = {'file': str(snapshot.relative_to(root)), 'sha256': native['sha256']}
+        source_gate.file_binding(binding)
         bindings.append(binding)
     return bindings
 
@@ -61,11 +66,10 @@ def preflight(path, *, execute=False):
     need(isinstance(inputs, list) and inputs, 'provider source bindings missing')
     for binding in inputs:
         gate.file_binding(binding)
-    required = {str(Path(__file__).resolve().relative_to(ROOT)),
-                'tmp/m001-oracle/tools/drive/native_route.py',
-                'tmp/m001-oracle/tools/drive/native_provider_metadata.py',
-                'tmp/milestone-0.0.1-qualification/reverse/drive_consolidated_capture.py',
-                'tmp/milestone-0.0.1-qualification/reverse/measure_runtime_content.gd'}
+    measurer = Path(os.environ["OPENHEILIG_CONTENT_MEASURER"]).resolve(strict=True)
+    required = {str(path.relative_to(ROOT)) for path in
+                (Path(__file__).resolve(), DRIVE / 'native_route.py',
+                 DRIVE / 'native_provider_metadata.py', GATE, measurer)}
     need(required <= {row['file'] for row in inputs}, 'provider source closure is incomplete')
     bindings = card['bindings']
     install = gate.workspace_path(bindings['install_root'])
@@ -83,7 +87,7 @@ def preflight(path, *, execute=False):
     compiled = route.relay_json(gate.file_binding(card['compiled_proof']).read_text())
     freeze = route.relay_json(gate.file_binding(compiled['input_freeze']).read_text())
     need(len(freeze['native_build_inputs']) == 32, 'provider requires the complete retained Native32 input set')
-    runtime_sources = runtime_source_bindings(freeze, build)
+    runtime_sources = runtime_source_bindings(freeze, build, ROOT, gate)
     preserved = {row['file'] for row in freeze['native_build_inputs']} | {
         row['file'] for row in runtime_sources} | {row['file'] for row in compiled['libraries']} | {
         bindings['executable']['file'], bindings['launcher']['file']}
@@ -104,7 +108,7 @@ def preflight(path, *, execute=False):
          'provider baseline settings differ')
     permit = route.relay_json(gate.file_binding(card['provider_metadata_acquisition']).read_text())
     config_path = gate.file_binding(permit['probe_config'])
-    collector = gate.module('provider_preflight_collector', ROOT / 'tmp/m001-oracle/tools/drive/native_provider_metadata.py')
+    collector = gate.module('provider_preflight_collector', DRIVE / 'native_provider_metadata.py')
     config = collector.load_config(config_path)
     need((config['kind'] == 'native-provider-context44-v1') == context44,
          'provider card/config memory scope differs')
@@ -118,13 +122,13 @@ def preflight(path, *, execute=False):
     output = gate.workspace_path(card['intended_outputs']['provider_metadata'])
     need(not output.exists() and not output.is_relative_to(install) and not output.is_relative_to(home),
          'provider output exists or overlaps protected inputs')
-    with tempfile.TemporaryDirectory(prefix='provider-preflight-', dir=ROOT / 'tmp') as directory:
+    with tempfile.TemporaryDirectory(prefix='provider-preflight-', dir=SCRATCH) as directory:
         scratch = Path(directory)
         for name in ('home', 'tmp'):
             (scratch / name).mkdir()
         measured = route.measure_runtime_content(install, scratch / 'content.json', scratch / 'home', scratch / 'tmp')
     need(measured['identity']['sha256'] == bindings['content_sha256'], 'current mounted content identity differs')
-    command = [sys.executable, str(ROOT / 'tmp/m001-oracle/tools/drive/native_route.py'),
+    command = [sys.executable, str(DRIVE / 'native_route.py'),
         '--install', str(install), '--preload-dir', str(build), '--output', str(output),
         '--input-file', str(input_path), '--shots', '24250', '--duration', '30',
         '--profile-source', str(home), '--relay', '--correct-clock-precision', '--bind-runtime-inputs',
@@ -208,10 +212,27 @@ def execute(card, card_path, output, command):
 
 
 def main():
+    global ROOT, GATE, SCRATCH, gate, route
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--card', type=Path, required=True)
     parser.add_argument('--execute', action='store_true')
+    parser.add_argument('--workspace', type=Path, required=True)
+    parser.add_argument('--gate', type=Path, required=True, help='trusted local consolidated capture gate')
+    parser.add_argument('--scratch', type=Path, required=True, help='private preflight scratch directory')
     args = parser.parse_args()
+    ROOT = args.workspace.resolve(strict=True)
+    GATE = args.gate.resolve(strict=True)
+    SCRATCH = args.scratch.resolve(strict=True)
+    need(GATE.is_relative_to(ROOT) and GATE.is_file() and DRIVE.is_relative_to(ROOT),
+         'gate and public drivers must be inside the declared workspace')
+    need(SCRATCH.is_dir() and SCRATCH.is_relative_to(ROOT) and not SCRATCH.is_relative_to(DRIVE.parent),
+         'scratch must be outside the tools checkout and inside the workspace')
+    need(bool(os.environ.get("OPENHEILIG_CONTENT_MEASURER")), 'set OPENHEILIG_CONTENT_MEASURER')
+    spec = importlib.util.spec_from_file_location('provider_capture_gate', GATE)
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    need(Path(gate.ROOT).resolve() == ROOT, 'gate workspace differs')
+    route = gate.module('public_provider_route', DRIVE / 'native_route.py')
     card, output, command, proof = preflight(args.card, execute=args.execute)
     if args.execute:
         proof.update(execute(card, args.card, output, command))

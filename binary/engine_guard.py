@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local OpenHeilig engine policy. No GitHub writes and no automatic synchronization."""
+"""Local OpenHeilig workspace policy. No GitHub writes or automatic synchronization."""
 import argparse
 import hashlib
 import os
@@ -13,19 +13,33 @@ import tempfile
 
 SCRIPT = Path(__file__).resolve()
 PRIVATE = SCRIPT.parents[4]
-PUBLIC = PRIVATE.parent / 'engine'
-ENGINE = PRIVATE / 'tmp/m001-oracle/engine'
-BRANCH = 'integration/engine-4.8'
+ORACLE = PRIVATE / 'tmp/m001-oracle'
+BRANCHES = {'engine': 'integration/engine-4.8', 'research': 'integration/research', 'tools': 'integration/tools'}
 MAIN = 'refs/heads/main'
 UPSTREAM = 'refs/remotes/origin/main'
-BACKUP = 'refs/backup/engine-20261219/'
-SNAPSHOT = BACKUP + 'main-working-state'
-CANDIDATE = BACKUP + 'candidate-working-state'
-HOOKS = PUBLIC / '.git/hooks'
-ALIAS = PRIVATE / 'godot-port'
-LINKS = {ALIAS: 'tmp/m001-oracle/engine', PRIVATE / 'doctor': str(SCRIPT.relative_to(PRIVATE)),
+LINKS = {PRIVATE / 'godot-port': 'tmp/m001-oracle/engine',
+         PRIVATE / 'doctor': str(SCRIPT.relative_to(PRIVATE)),
          PRIVATE.parent / 'doctor': str(SCRIPT.relative_to(PRIVATE.parent)),
-         PRIVATE.parent / 'openheilig-main': str(SCRIPT.with_name('openheilig-main.sh').relative_to(PRIVATE.parent))}
+         PRIVATE.parent / 'openheilig-main': str(SCRIPT.with_name('openheilig-main.sh').relative_to(PRIVATE.parent)),
+         PRIVATE / 'shim': 'tmp/m001-oracle/tools/shim',
+         PRIVATE / 'analysis/tools': '../tmp/m001-oracle/tools',
+         ORACLE / 'tools/vendor': '../../../analysis/vendor'}
+for name in ('formats', 'method', 'log', 'log/autoresearch-results.tsv',
+             'builds/armalion-script-api.tsv', 'builds/gold-linux-resource-comparison.tsv'):
+    LINKS[PRIVATE / 'analysis' / Path(name).name] = '../tmp/m001-oracle/research/' + name
+
+
+def select_repo(name):
+    # Hooks operate on one checkout. Doctor checks each pair serially.
+    global PUBLIC, ENGINE, BRANCH, BACKUP, SNAPSHOT, CANDIDATE, HOOKS
+    require(name in BRANCHES, 'unrecognized workspace checkout')
+    PUBLIC = PRIVATE.parent / name
+    ENGINE = ORACLE / name
+    BRANCH = BRANCHES[name]
+    BACKUP = f'refs/backup/{name}-20261219/'
+    SNAPSHOT = BACKUP + 'main-working-state'
+    CANDIDATE = BACKUP + 'candidate-working-state'
+    HOOKS = PUBLIC / '.git/hooks'
 # Git hooks inherit the caller's gitdir, private index and worktree. Never use
 # those to inspect another checkout or to decide which branch owns a commit.
 ENV = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') or k == 'GIT_CONFIG_NOSYSTEM'}
@@ -100,9 +114,10 @@ def public_baseline():
 def hooks():
     call = 'exec python3 -IB ' + shlex.quote(str(SCRIPT))
     commit = '#!/bin/sh\n' + call + ' _commit\n'
+    label = PUBLIC.name
     return {'pre-commit': commit, 'pre-merge-commit': commit, 'pre-applypatch': commit,
             'reference-transaction': '#!/bin/sh\n[ "$1" = prepared ] || exit 0\n' + call + ' _refs\n',
-            'pre-push': '#!/bin/sh\necho "Private engine repository: all pushes blocked. Use doctor review and export." >&2\nexit 1\n'}
+            'pre-push': f'#!/bin/sh\necho "Private {label} repository: all pushes blocked. Use doctor review and export." >&2\nexit 1\n'}
 
 
 def wiring(install=False):
@@ -118,8 +133,9 @@ def wiring(install=False):
     for path, target in LINKS.items():
         if path.is_symlink() and os.readlink(path) == target:
             continue
+        public_target = target.replace('tmp/m001-oracle/', '../', 1)
         require(install and (not os.path.lexists(path) or
-                (path == ALIAS and path.is_symlink() and os.readlink(path) == '../engine')),
+                (path.is_symlink() and os.readlink(path) == public_target)),
                 f'missing or unexpected development link: {path}')
         pending.append((path, None))
     for path, body in pending:
@@ -127,14 +143,14 @@ def wiring(install=False):
             with path.open('x') as stream:
                 stream.write(body)
             path.chmod(0o755)
-        elif path == ALIAS and path.is_symlink():
+        elif path.is_symlink():
             with tempfile.TemporaryDirectory(dir=PRIVATE) as scratch:
                 link = Path(scratch) / 'new'
                 link.symlink_to(LINKS[path])
                 link.replace(path)
         else:
             path.symlink_to(LINKS[path])
-    require(ALIAS.resolve(strict=True) == ENGINE and os.access(SCRIPT, os.X_OK), 'development routing is unavailable')
+    require(os.access(SCRIPT, os.X_OK), 'doctor is not executable')
 
 
 def commit_guard():
@@ -147,9 +163,9 @@ def commit_guard():
 def protect_refs():
     for line in sys.stdin:
         _, new, ref = line.rstrip('\n').split(' ', 2)
-        if not ref.startswith(('refs/heads/', BACKUP)):
+        if not ref.startswith(('refs/heads/', 'refs/backup/')):
             continue
-        require(ref == 'refs/heads/' + BRANCH, f'protected engine ref: {ref}')
+        require(ref == 'refs/heads/' + BRANCH, f'protected ref: {ref}')
         commit_guard()
         require(re.fullmatch('[0-9a-f]{40}', new) and new != '0' * 40, 'cannot delete or redirect integration')
         included(new, ref)
@@ -172,13 +188,20 @@ SOURCE = re.compile(r'(?:(?:world|view|formats|checks|shaders|parity|tools)/)?[A
 PRIVATE_TEXT = re.compile(rb'(?i)donotpublish|m001-oracle|/home/|/mnt/|native\.sqlite|-----BEGIN [^\n]*PRIVATE KEY|(?:password|token|secret|api_key)\s*[:=]\s*[\x22\x27][^\x22\x27\n]+|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|AKIA[A-Z0-9]{16}')
 
 
+POLICIES = {
+    'engine': SOURCE,
+    'research': re.compile(r'(?:(?:builds|engine|formats|method|log)/)?[A-Za-z0-9_-]+\.md'),
+    'tools': re.compile(r'(?:(?:binary|drive|formats|live|parity|shim|system|vk|granny_oracle)/(?:tests/)?[A-Za-z0-9_-]+\.(?:py|sh|c|h|md)|README\.md|SOURCE-UPDATE\.md)'),
+}
+
+
 def reviewed_patch(base, tip, paths):
     names = sorted(set(paths))
     for name in names:
-        require(SOURCE.fullmatch(name) and not re.search(r'(?i)probe|private|dump|capture|autoresearch|dlssnr|oracle', name),
+        require(POLICIES[PUBLIC.name].fullmatch(name) and not re.search(r'(?i)probe|private|dump|capture|autoresearch|dlssnr|engine_guard|openheilig-main', name),
                 f'not an exportable source path: {name!r}')
-        if name.startswith('tools/'):
-            require(git(ENGINE, 'ls-tree', base, '--', name), f'private-only tool: {name}')
+        if PUBLIC.name != 'engine' or name.startswith('tools/'):
+            require(git(ENGINE, 'ls-tree', base, '--', name), f'private-only path: {name}')
         row = git(ENGINE, 'ls-tree', tip, '--', name)
         require(row.startswith((b'100644 blob ', b'100755 blob ')), f'not a regular committed file: {name}')
         oid = row.split()[2].decode()
@@ -190,13 +213,14 @@ def reviewed_patch(base, tip, paths):
                 '--full-index', '--src-prefix=a/', '--dst-prefix=b/', base, tip, '--', *names)
     require(patch and b'Binary files ' not in patch and not PRIVATE_TEXT.search(patch), 'empty or unsafe patch')
     # Bind approval to both immutable endpoints, the exact selection and patch bytes.
-    context = '\0'.join([base, tip, *names, '']).encode()
+    context = '\0'.join([PUBLIC.name, base, tip, *names, '']).encode()
     return patch, hashlib.sha256(context + patch).hexdigest()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--remote', action='store_true', help='also check advertised origin/main')
+    parser.add_argument('--repo', choices=BRANCHES, help='scope checks or select patch repository (default: engine for patches)')
     sub = parser.add_subparsers(dest='operation')
     sub.add_parser('install', help='activate hooks and local aliases without replacing unrelated files')
     sub.add_parser('startup', help='check live drift before a session; allow local work in progress')
@@ -205,6 +229,17 @@ def main():
     export.add_argument('--approve', required=True)
     export.add_argument('paths', nargs='+')
     args = parser.parse_args()
+    op = args.operation
+    targets = [args.repo] if args.repo else (['engine'] if op in ('review', 'export') else BRANCHES)
+    for name in targets:
+        select_repo(name)
+        try:
+            run(args)
+        except (Refusal, OSError, ValueError, subprocess.TimeoutExpired) as error:
+            raise Refusal(f'{name}: {error}') from error
+
+
+def run(args):
     op = args.operation
     tip = ownership()
     base = revision(UPSTREAM)
@@ -226,18 +261,20 @@ def main():
         sys.stdout.buffer.write(patch + f'\nApproval SHA-256: {digest}\n'.encode())
         return
     require(args.approve == digest, 'approval does not match; review the exact patch again')
-    output = Path(tempfile.mkdtemp(prefix='engine-export-', dir=PRIVATE / 'tmp')) / 'engine.patch'
+    output = Path(tempfile.mkdtemp(prefix=f'{PUBLIC.name}-export-', dir=PRIVATE / 'tmp')) / f'{PUBLIC.name}.patch'
     output.write_bytes(patch)
     print(output)
 
 
 if __name__ == '__main__':
     try:
-        if sys.argv[1:] == ['_commit']:
-            commit_guard()
-        elif sys.argv[1:] == ['_refs']:
-            protect_refs()
+        if sys.argv[1:] in (['_commit'], ['_refs']):
+            select_repo(Path.cwd().name)
+            if sys.argv[1] == '_commit':
+                commit_guard()
+            else:
+                protect_refs()
         else:
             main()
     except (Refusal, OSError, ValueError, subprocess.TimeoutExpired) as error:
-        sys.exit(f'Engine guard: {error}')
+        sys.exit(f'Workspace guard: {error}')

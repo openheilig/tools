@@ -24,6 +24,8 @@ def main(argv=None):
         print(destination.read_text(), end="")
         return 0
     observations_path = Path(args.session_observations)
+    if destination.resolve() == observations_path.resolve():
+        parser.error("cache cannot overwrite session observations")
     observations = json.loads(observations_path.read_text())
     routes = observations["mounted_routes"]
     versions = {}
@@ -39,7 +41,19 @@ def main(argv=None):
     current = []
     stale = []
     for proof in observations.get("proofs", []):
-        matches = all(Path(path).is_file() and hashlib.sha256(Path(path).read_bytes()).hexdigest() == digest for path, digest in proof.get("input_hashes", {}).items())
+        bindings = proof.get("input_hashes", {})
+        matches = bool(bindings)
+        for path, digest in bindings.items():
+            candidate = Path(path)
+            if not candidate.is_absolute():
+                candidate = observations_path.parent / candidate
+            if not candidate.is_file():
+                matches = False
+                break
+            with candidate.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                    matches = False
+                    break
         (current if matches else stale).append(proof)
     scopes = {proof["capability"]: proof["scope"] for proof in current}
     ghidra = observations["host_tools"]["ghidra"]

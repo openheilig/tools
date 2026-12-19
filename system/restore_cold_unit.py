@@ -98,13 +98,15 @@ def load_manifest(manifest_path):
     return manifest
 
 
-def restore(manifest_path, cache_root):
+def restore(manifest_path, cache_root, evidence_root=None):
     manifest = load_manifest(manifest_path)
     unit, records = manifest['unit'], manifest['files']
     require(cache_root.absolute() == cache_root.resolve(), 'noncanonical cache root')
     cache_root = cache_root.resolve()
-    allowed = Path(__file__).resolve().parents[4] / 'tmp/workflow-reference-20261016'
-    require(cache_root.is_relative_to(allowed) and cache_root != allowed, 'cache must stay inside private workflow scratch')
+    allowed = (evidence_root.resolve(strict=True) if evidence_root is not None
+               else Path(__file__).resolve().parents[4] / 'tmp/workflow-reference-20261016')
+    require(allowed.is_dir() and cache_root.is_relative_to(allowed) and cache_root != allowed,
+            'cache must stay inside the declared evidence root')
     destination = cache_root / unit
     require(destination != Path(manifest['original_path']).resolve(), 'refusing original evidence path')
     if destination.exists() or destination.is_symlink():
@@ -170,12 +172,15 @@ def restore(manifest_path, cache_root):
     return destination
 
 
-def restore_original(manifest_path, cache_root):
+def restore_original(manifest_path, cache_root, evidence_root=None):
     manifest = load_manifest(manifest_path)
     original = Path(manifest['original_path'])
     workspace = Path(__file__).resolve().parents[4]
     allowed = (workspace / 'tmp/workflow-reference-20261016',
                workspace / 'tmp/milestone-0.0.1-qualification/reverse')
+    if evidence_root is not None:
+        allowed = (evidence_root.resolve(strict=True),)
+        require(allowed[0].is_dir(), 'evidence root must be a directory')
     require(original.is_absolute() and original.name == manifest['unit'], 'invalid original unit path')
     require(not original.is_symlink() and original.parent.resolve() == original.parent,
             'original path contains a symlink or noncanonical parent')
@@ -184,7 +189,7 @@ def restore_original(manifest_path, cache_root):
         verify(original, manifest['files'])
         return original
     require(original.parent.is_dir(), 'original parent must already exist')
-    cached = restore(manifest_path, cache_root)
+    cached = restore(manifest_path, cache_root, evidence_root)
     require_space(original.parent, sum(r['bytes'] + 4096 for r in manifest['files'].values()))
     with tempfile.TemporaryDirectory(prefix='.cold-publish-', dir=original.parent) as temporary:
         staged = Path(temporary) / manifest['unit']
@@ -204,12 +209,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('manifest', type=Path)
     parser.add_argument('--cache-root', type=Path, required=True)
+    parser.add_argument('--evidence-root', type=Path)
     parser.add_argument('--original-path', action='store_true',
                         help='verify the existing original, or restore it if absent; never replace it')
     args = parser.parse_args()
     try:
-        destination = (restore_original(args.manifest, args.cache_root) if args.original_path
-                       else restore(args.manifest, args.cache_root))
+        action = restore_original if args.original_path else restore
+        destination = action(args.manifest, args.cache_root, args.evidence_root)
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.SubprocessError) as error:
         parser.exit(1, 'cold-restore: ' + str(error) + '\n')
     print(json.dumps({'restored': str(destination), 'source_admitted': False, 'original_evidence_modified': False}))

@@ -11,10 +11,11 @@ import subprocess as sp
 import sys
 import time
 
-ROOT = Path(__file__).resolve().parents[4]
-STATE = ROOT / 'plans/milestone-0.0.1-audit/release-todos.json'
+ROOT: Path
+STATE: Path
+INSTALL: Path
 ROUTE = Path(__file__).with_name('native_route.py')
-GATE = ROOT / 'tmp/milestone-0.0.1-qualification/reverse/drive_consolidated_capture.py'
+GATE: Path
 KIND = 'seraphim-chapel-chest-pickup-v1'
 START = '6000 click 512 287; 12000 click 228 400; 16000 click 605 715'
 LIMITS = {'retail_startups': 1, 'host_seconds': 150, 'process_seconds': 140, 'captures': 12,
@@ -81,6 +82,7 @@ def preflight(permit_path, execute):
     spec = importlib.util.spec_from_file_location('chest_existing_source_gate', GATE)
     gate = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gate)
+    need(Path(gate.ROOT).resolve() == ROOT, 'gate workspace differs')
     policy = load(STATE)['workflow_control']
     need(policy['native_launches_paused'] is True and policy['source_blocker_closed'] is False and
          all(policy.get(k) is None for k in ('release', 'source_writer_acquisition', 'provider_metadata_acquisition')),
@@ -95,6 +97,12 @@ def preflight(permit_path, execute):
     qualification = load(gate.file_binding(permit['qualification']))
     need(qualification['kind'] == KIND and qualification['executed'] is False and
          qualification['scope_controls_passed'] is True, 'offline refusal controls not qualified')
+    measurer = Path(os.environ["OPENHEILIG_CONTENT_MEASURER"]).resolve(strict=True)
+    required = {str(path.relative_to(ROOT)) for path in
+                (Path(__file__).resolve(), ROUTE.resolve(), GATE, measurer,
+                 ROUTE.with_name('provider_metadata_capture.py').resolve())}
+    need(required <= {row['file'] for row in qualification['inputs']},
+         'qualification does not bind the public capture source closure')
     for binding in qualification['inputs']:
         gate.file_binding(binding)
     need(str(Path(__file__).resolve().relative_to(ROOT)) in {row['file'] for row in qualification['inputs']},
@@ -106,15 +114,16 @@ def preflight(permit_path, execute):
     build = gate.workspace_path(card['bindings']['build_directory'])
     for name, digest in card['bindings']['preload_sha256'].items():
         gate.file_binding({'file': str((build / name).relative_to(ROOT)), 'sha256': digest})
-    for key in ('executable', 'launcher'):
-        gate.file_binding(card['bindings'][key])
+    need(gate.file_binding(card['bindings']['executable']) == INSTALL / 'sacred'
+         and gate.file_binding(card['bindings']['launcher']) == INSTALL / 'play.sh',
+         'selected install differs from retained executable or launcher')
     compiled = load(gate.file_binding(card['compiled_proof']))
     freeze = load(gate.file_binding(compiled['input_freeze']))
     for binding in compiled['libraries']:
         gate.file_binding(binding)
     need(len(freeze['native_build_inputs']) == 32, 'compiled source proof differs')
     proof_driver = gate.module('chest_compiled_sources', ROUTE.with_name('provider_metadata_capture.py'))
-    proof_driver.runtime_source_bindings(freeze, build)
+    proof_driver.runtime_source_bindings(freeze, build, ROOT, gate)
     home = gate.workspace_path(card['bindings']['profile_home'])
     need(gate.profile_fingerprint(home) == card['bindings']['profile_fingerprint'] and not gate.discover_saves(home),
          'comparison requires the exact clean private profile')
@@ -130,7 +139,7 @@ def preflight(permit_path, execute):
         readiness = load(permit_path.parent / 'readiness.json')
         need(readiness == {'kind': KIND, 'permit_sha256': sha(permit_path), 'executed': False},
              'comparison dry readiness is missing or stale')
-    return claim, out, [sys.executable, '-B', str(ROUTE), '--install', str(ROOT / 'install'),
+    return claim, out, [sys.executable, '-B', str(ROUTE), '--install', str(INSTALL),
                         '--preload-dir', str(build), '--output', str(out), '--input-file', str(input_path),
                         '--shots', '24250', '--duration', str(LIMITS['process_seconds']), '--profile-source', str(home),
                         '--relay', '--correct-clock-precision', '--bind-runtime-inputs']
@@ -239,10 +248,22 @@ class Capture:
 
 
 def main():
+    global ROOT, STATE, INSTALL, GATE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('permit', type=Path)
     parser.add_argument('--execute', action='store_true')
+    parser.add_argument('--workspace', type=Path, required=True)
+    parser.add_argument('--state', type=Path, required=True)
+    parser.add_argument('--install', type=Path, required=True)
+    parser.add_argument('--gate', type=Path, required=True, help='trusted local consolidated capture gate')
     args = parser.parse_args()
+    ROOT = args.workspace.resolve(strict=True)
+    STATE = args.state.resolve(strict=True)
+    INSTALL = args.install.resolve(strict=True)
+    GATE = args.gate.resolve(strict=True)
+    need(all(path.is_relative_to(ROOT) for path in (STATE, INSTALL, GATE, ROUTE.resolve())),
+         'state, install, gate and drivers must be inside the declared workspace')
+    need(bool(os.environ.get("OPENHEILIG_CONTENT_MEASURER")), 'set OPENHEILIG_CONTENT_MEASURER')
     permit = args.permit.resolve()
     claim, out, command = preflight(permit, args.execute)
     if not args.execute:

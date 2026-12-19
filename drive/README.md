@@ -1,17 +1,13 @@
 # drive — playing the game headlessly
 
-**Status:** Working
+**Status:** Guarded native capture and historical comparison scripts. Neither certifies a route.
 **Purpose:** Play the retail game from a script and capture what it drew, so runs can be
 compared against each other rather than against memory.
 
-A measurement is only worth something if it can be repeated. These drive the
-retail game from a script and capture what it drew, so a run can be compared
-against another run instead of against somebody's memory of it.
-
-The input itself comes from `autopilot.so` in [../shim/](../shim/); these are
-the front-ends that aim it. Since 2026-08-16 the **port** takes the same
-scripts, through `godot-port/drive.gd` — so one step list drives both engines
-and `session.sh` runs it against both at once.
+The retail input comes from `autopilot.so` in [../shim/](../shim/).
+The historical `session.sh` harness sends a shared subset of the script
+grammar to retail and the port. The native runner has its own stricter
+input contract; do not pass it a port action name.
 
 | Tool | What |
 |---|---|
@@ -22,6 +18,14 @@ and `session.sh` runs it against both at once.
 | `menu.sh` | Emit the script that walks retail's main menu into a world. |
 | `probe_ui.sh` | Fire an autopilot script at the menu blind and report back. |
 | `extract_video_frames.py` | Pull frames out of a captured video. |
+| `chest_pickup_capture.py`, `menu_selector_capture.py`, `provider_metadata_capture.py` | Guarded capture wrappers with separate local prerequisites. |
+| `native_bootstrap.py` | Offline bootstrap trace and byte validation; does not launch a target. |
+| `native_provider_metadata.py`, `native_writer_watch.py` | Stopped-child metadata reader and GDB writer observer, not standalone launchers. |
+
+The examples immediately below assume the old `analysis/tools/` layout.
+`session.sh` and `look.sh` call through it even with path overrides.
+`shot.sh` deletes shared `/tmp/sacred-*` images and uses `pkill -x sacred`.
+Do not use these scripts as a health check or alongside another session.
 
 ```sh
 sh analysis/tools/drive/session.sh chapel "1000 key iso_right 1500" 0,2000,4000
@@ -34,7 +38,8 @@ consume.
 
 ## Native 0.0.1 observation
 
-`native_route.py` is the explicit-input path for the owned LGP1.0.02 oracle,
+Run these examples from the tools checkout. `native_route.py` is the
+explicit-input path for the owned LGP 1.0.02 oracle,
 not a replacement retail install. It requires the measured executable SHA256,
 the user's working `play.sh` launcher, Python3.11+/Pillow, Xvfb and privately rebuilt
 32-bit `autopilot.so`/`native_route.so`. A different executable is refused;
@@ -105,6 +110,35 @@ These exercise epoch-scale precision, float cache consumption and reset
 correction evidence. They neither inspect source wiring nor replace the owned
 process smoke.
 
+
+Add `--frame-clock` to retain `frame-clock.tsv` beside the private capture.
+Each row records presented frame, elapsed wall milliseconds, native update
+counter, native millisecond stamp and interval, and completed/queued/drained
+input counts. `run.json` binds its digest and joins the sampled frames to
+their checkpoint receipts. Counter resets, unobserved updates, and missing
+presented frames are recorded separately. The observer does not invoke or
+override the native clock in this mode. `--correct-clock-precision` is a
+**separate intervention** that changes game-owned pause handling in memory.
+Report those captures as corrected, never as unmodified retail. The optional
+`--trace-*` hooks also need their own evidence; a frame clock alone does not
+establish event order or equivalent gameplay.
+
+Use `--relay` to read bounded JSON input, checkpoint and finish commands
+from stdin. Rebuild both shims together. With `--frame-clock`, successful
+reports require at least one sampled checkpoint and matching input receipts.
+Use `--bind-runtime-inputs` only with an owned `OPENHEILIG_CONTENT_MEASURER`
+Godot script and a sibling engine checkout. The optional writer probe also
+requires an explicit `OPENHEILIG_WRITER_WORKSPACE` containing its bound inputs
+and output.
+
+The chest, selector, and provider wrappers default to preflight, not
+retail execution. Preflight can load local code; use only trusted inputs.
+Run each wrapper with `--help` for its explicit workspace,
+local policy and evidence inputs. Chest and provider capture require a trusted
+local consolidated gate and the owned content measurer; selector capture
+requires an explicit set of comparison files and an SDL probe source.
+Requalify inputs against the public drivers before requesting execution;
+do not reuse old permits or consumed claims.
 
 The observed bounded reference uses declared routes, not historical Skip Tutorial:
 
@@ -610,9 +644,9 @@ handed to `png_delta.py`.
 
 **Two clocks, one origin each.** The port's `t=0` is the first *settled*
 frame. Retail's `t=0` is process start. `DRIVE_RETAIL_OFFSET` (default 8000)
-shifts every retail timestamp for that reason. What the two columns share is
-*the script and the elapsed time*, not the game state, so a delta here is a
-look, not a verdict. The verdicts live in [../parity/](../parity/).
+shifts every retail timestamp for that reason. The two columns share the script
+and elapsed time, but the game state can differ. Use [../parity/](../parity/)
+for verdicts.
 
 ⚠️ **At the default offset retail is still on the main menu, so the delta is
 ~100% and means nothing.** `menu.sh` is the way past that: it writes the
@@ -638,8 +672,8 @@ it does not prove 0.0.1's ordinary `exit01` acknowledgement, fought robber
 objective or subsequent item/save consequences.
 
 
-`new` is the parity route — a fresh campaign is the same world on both
-engines, a savegame is not. Its first use found the camera bug: the port and
+`new` was the fresh-world comparison route, not a guarantee of matching
+state. Its first use found the camera bug: the port and
 retail were drawing the *same* room and `png_delta.py` still called it an 85.8%
 mismatch, because the port's view sat one world unit off (row 975, fixed in
 `iso_camera.gd`'s `VIEW_ORIGIN`). **Run `../parity/p6_classify.py` on a pair

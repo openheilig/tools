@@ -1,7 +1,7 @@
 # granny_oracle — calling RAD's Granny runtime
 
 **Status:** Historical Granny2 converter is blocked. Separate native1 export-only
-observation succeeded2026-10-12 in private scratch; it is not a new public probe.
+observation succeeded on 2026-10-12 in private scratch; it is not a new public probe.
 **Purpose:** Record the converter investigation and its scope separately from
 bounded native1 control witnesses.
 
@@ -24,8 +24,10 @@ scratch directory only.
 
 ## Build (no mingw required)
 
-The system has no 32-bit Wine dev libs, so `winegcc -m32` fails. Build a
-freestanding 32-bit PE with LLVM only:
+The original host lacked 32-bit Wine development libraries. This historical
+recipe builds the version and read probe, not the converter. Use an isolated
+scratch directory with the sources, trusted DLL and your own test file. Set
+`WINEPREFIX` to a dedicated absolute path before either Wine command.
 
 ```sh
 llvm-dlltool -m i386 -d kernel32.def -l kernel32.lib
@@ -33,7 +35,7 @@ clang --target=i686-pc-windows-msvc -c -O1 -ffreestanding \
       -fno-stack-protector -o gp.obj granny_probe.c
 lld-link -subsystem:console -entry:mainCRTStartup -nodefaultlib \
       -out:gp.exe gp.obj kernel32.lib
-WINEPREFIX=<prefix> WINEDEBUG=-all wine gp.exe FILE.GRN
+WINEDEBUG=-all wine gp.exe FILE.GRN
 ```
 
 Disable WineDbg's crash dialog first, or `wine` blocks on an interactive
@@ -78,7 +80,10 @@ A subsequent explicitly corrected private oracle replaces only game-owned pause
 precision in process memory. The same formerly failing natural clock phase has
 zero inactive7/2 frames, with ordinary idle/walk and unchanged epoch/input/files.
 This is corrected-oracle context, not an SDK fix or unmodified-retail measurement.
-The private probe, DLL and extracted fixtures are not shipped in this directory.
+The native1 probe, DLL and extracted fixtures are not shipped in this directory.
+The [native route runner](../drive/README.md#native-001-observation) exposes a
+separate opt-in clock correction. It does not convert `.GRN` files or unblock
+this Granny2 harness.
 See the research link above for evidence and the separate historical verdict.
 
 

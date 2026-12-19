@@ -34,14 +34,19 @@ def verify(path, record):
             'trace Linux metadata differs')
 
 
-def restore(record, destination):
+def restore(record, destination, evidence_root=None):
     destination = Path(destination)
     require(destination.is_absolute() and destination.name in NAMES, 'unsupported trace destination')
     require(destination.parent.resolve() == destination.parent and not destination.is_symlink(),
             'trace path contains a symlink or noncanonical parent')
     scratch = WORKSPACE / 'tmp/workflow-reference-20261016'
-    require(destination.parent == WORKSPACE / 'tmp/apitrace' or destination.parent.is_relative_to(scratch),
-            'trace destination outside permitted private roots')
+    if evidence_root is not None:
+        allowed = evidence_root.resolve(strict=True)
+        require(allowed.is_dir() and destination.parent.is_relative_to(allowed),
+                'trace destination outside declared evidence root')
+    else:
+        require(destination.parent == WORKSPACE / 'tmp/apitrace' or destination.parent.is_relative_to(scratch),
+                'trace destination outside permitted private roots')
     require(type(record['bytes']) is int and record['bytes'] > 0, 'invalid trace length')
     require(isinstance(record['sha256'], str) and len(record['sha256']) == 64 and
             all(c in '0123456789abcdef' for c in record['sha256']), 'invalid trace SHA-256')
@@ -84,11 +89,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('manifest', type=Path)
     parser.add_argument('name', choices=NAMES)
+    parser.add_argument('--evidence-root', type=Path)
     args = parser.parse_args()
     try:
         record = json.loads(args.manifest.read_text())['files'][args.name]
         require(Path(record['source']).name == args.name, 'manifest names a different trace')
-        destination = restore(record, Path(record['source']))
+        destination = restore(record, Path(record['source']), args.evidence_root)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, 'GPU trace restore: ' + str(error) + '\n')
     print(json.dumps({'available': str(destination), 'existing_evidence_replaced': False,

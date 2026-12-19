@@ -3,12 +3,10 @@
 **Purpose:** The programs this project runs against a Sacred Gold install:
 parsers, binary-analysis helpers, parity gates, harnesses and shims.
 
-The analysis and extraction tools written for this project: format parsers,
-binary-analysis helpers, parity harnesses, and `LD_PRELOAD` shims for driving
-the retail game.
+The project uses the `LD_PRELOAD` shims to drive the retail game.
 
-All of them operate on a Sacred Gold install you already own. None of them
-contain or redistribute game data.
+Retail readers need files from an install you own. Synthetic tests and the
+recovery tools can run without launching the game. No game data is bundled.
 
 This checkout also holds private operational tooling. Check the
 [public tools repository](https://github.com/openheilig/tools) for what ships.
@@ -21,6 +19,19 @@ reusable explicit-input tools from private capture infrastructure excluded from
 this update. The engine's [current status](https://github.com/openheilig/engine/blob/main/docs/development-status.md)
 describes the playable source snapshot and its remaining limits.
 
+**Local source snapshot, 2026-12-19:** The December 14 addition is the
+[RE progress generator](binary/README.md#re-progress-dashboard) for
+`progress.md` in the sibling research checkout. The generator and dashboard
+are in the local snapshots, not yet on the respective `main` branches on GitHub.
+It compares four static measurements and a binary hash with recorded values.
+It does not measure port completion or rerun the full decompilation census.
+
+See [drive/](drive/) for the capture relay and guarded wrappers, [system/](system/)
+for hash-checked recovery, and the [November 18 inventory](SOURCE-UPDATE.md)
+for earlier additions. Run inputs, captures and storage settings stay private.
+The [findings-log checker](parity/log_check.py) validates new research entries and
+reports the pinned legacy exceptions.
+
 Historical capture/patch/profiling drivers can launch, terminate or mutate local
 processes/files. Read their headers first; this source update does not
 authorize or qualify their execution.
@@ -30,29 +41,32 @@ authorize or qualify their execution.
 - [Native owners](binary/README.md#private-relations): binary SHA, address and variant. Use this for the NPCstate branch and its helpers.
 - [Retail catalogue](formats/README.md#offline-retail-catalogue): build, tree, file and offset. Use this for the Dwarf quest's named calls; it cannot tell which operand the port rejected.
 - [Engine result](../engine/docs/development-status.md): the integrated Godot 4.8 check now exercises the pirate stable through the Quest 37 reload. The 4.7.2 refusal is historical.
-- The [dashboard generator](../../../../tools/binary/progress_report.py) belongs to the top-level tools checkout. Its live measurements do not grade quest execution.
+- Run the [dashboard generator](binary/progress_report.py) on `integration/tools`; it writes to `integration/research`, never the frozen public checkout. Its live measurements do not grade quest execution.
 
 ## Role in the port
 
-The engine is a playable early alpha with a tested Seraphim opening loop, not
-a complete game or a 1:1 retail replacement. These tools support implementation
-and evidence gathering; they are not the playable engine and do not turn a
-passing component check into whole-game acceptance.
+The engine is a playable early alpha. The December 5 mounted Q37 result
+covers a bounded Seraphim opening loop. It is not a new run on the Godot 4.8
+stable checkout or a claim of retail parity. Passing a component check is not
+whole-game acceptance.
 
 | Tooling | What a passing result can show | Remaining limit |
 |---|---|---|
-| Explicit-input readers and synthetic tests | Decoding, refusal and ownership behavior for the specified inputs | Not campaign/class breadth or a native runtime comparison |
-| Independent decoder/parity gates | Agreement between the named decoders on the same owned data | Not complete gameplay, UI, chronology or audio parity |
-| Replay and route harnesses | Recorded state/interaction regression within the declared route | Not an exhaustive campaign playthrough; legacy drivers require separate review |
-| Image/audio comparisons | The reported pixel or signal difference for matched supplied inputs | No automatic proof of visual equivalence, audible playback or correct event timing |
+| Explicit-input readers and synthetic tests | Decoding, refusal and ownership behavior for specified inputs | Not campaign/class breadth or a native runtime comparison |
+| Independent decoder/parity gates | Agreement between named decoders on the same owned data | Not complete gameplay, UI, chronology or audio parity |
+| Replay and route harnesses | Recorded state/interaction regression within a declared route | Not an exhaustive campaign playthrough; legacy drivers need separate review |
+| Image/audio comparisons | Reported pixel or signal differences for matched supplied inputs | No automatic proof of visual equivalence, audible playback or correct timing |
 
 Start with the [synthetic test entrypoints](SOURCE-UPDATE.md#local-test-entrypoints)
-and explicit-input readers. Follow the engine's
+and explicit-input readers. The engine's
 [development status](https://github.com/openheilig/engine/blob/main/docs/development-status.md)
-for component results, performance limits and playable coverage; follow the
-[research findings](https://github.com/openheilig/research) for provenance.
-Full-campaign coverage, platform support and retail qualification remain separate
-work. No overall completion percentage is inferred from the number of tools or tests.
+owns component results, playable coverage and performance limits; the
+[research findings](https://github.com/openheilig/research) own provenance.
+Use the [engine's next priorities](https://github.com/openheilig/engine#next-priorities)
+for work order. A successful tool run establishes only the result it measured.
+
+Full-campaign coverage, platform support and native qualification remain separate
+work. Tool and test counts do not imply an overall completion percentage.
 
 ## Start here
 
@@ -60,6 +74,9 @@ work. No overall completion percentage is inferred from the number of tools or t
 |---|---|
 | read a `.pak`, a save, or the script bytecode | [formats/](formats/) |
 | pull something out of a stripped binary | [binary/](binary/) |
+| interpret or check the RE dashboard | [generator and provenance](binary/README.md#re-progress-dashboard) |
+| restore a scene unit or GPU trace from a trusted manifest | [scene restore](system/restore_cold_unit.py), [trace restore](system/restore_gpu_trace.py) |
+| understand the historical community survey | [vk/](vk/) |
 | watch, patch or trace the running game | [live/](live/) |
 | prove a decoder is right | [parity/](parity/) |
 | play the game headlessly and capture it | [drive/](drive/) |
@@ -70,22 +87,22 @@ Nothing here forms a verdict on its own. What the tools *found* is written up
 in [research](https://github.com/openheilig/research); the rule that decides when a finding counts is
 [research/method/discipline.md](https://github.com/openheilig/research/blob/main/method/discipline.md).
 
-Every directory README opens with a **Status** and a **Purpose** line and ends
-with the gate that keeps it honest — the same shape the research repo uses,
-described in [research/README.md](https://github.com/openheilig/research). A tools README says
-what its programs do and how to run them; the *investigation* a tool was built
-for belongs in research, not here.
+The tools READMEs describe what to run; the investigations belong in research.
+For the restore utilities, read each script's header and `--help`. They copy
+evidence without replacing existing files; they do not replay a trace.
 
 ## Layout
 
 ```
 formats/         one parser per file format the game ships
-binary/          static recovery from the stripped binaries: vtables, functions, opcodes
+binary/          static recovery, corpus navigation and RE reporting
 live/            the running process, and the machine it runs on
-parity/          the gates: two independent decoders must agree
+parity/          decoder comparisons, regression gates and findings-log validation
 drive/           front-ends that play the game and capture what it drew
 shim/            32-bit LD_PRELOAD interposers
-granny_oracle/   C probes that call the retail Granny 2.x runtime
+granny_oracle/   historical Granny2 converter probes
+system/          manifest-bound scene and GPU trace recovery
+vk/              community corpus tools; no corpus or credentials included
 ```
 
 ## Running them from a fresh clone — read this first
@@ -133,6 +150,9 @@ This is one of three repositories:
   Godot that reads your own retail install. Use the private 4.8 integration branch for development.
 - [research](https://github.com/openheilig/research) — what the formats are, and how each finding was
   established.
+
+See [where work belongs](https://github.com/openheilig/research#where-work-belongs)
+for the publication workflow and what stays in local evidence storage.
 
 ## Licence
 

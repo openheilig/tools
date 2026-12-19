@@ -9,6 +9,12 @@ tracks the dashboard generator separately.
 This update contains authored tool source, not game data, captures, dumps,
 decompiler output, analysis databases or a bundled retail runtime.
 
+This is the November 18 inventory. For later additions see the
+[capture relay and wrappers](drive/), [workflow helpers](binary/README.md#local-workflow-helpers),
+[evidence recovery utilities](system/) and the December 14
+[RE progress generator](binary/README.md#re-progress-dashboard). Its optional
+binary check is separate from the synthetic tests below.
+
 ## Included additions
 
 - `binary/decompile_audit.py`: deterministic text-availability and diagnostic

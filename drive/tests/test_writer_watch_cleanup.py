@@ -20,7 +20,7 @@ watch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(watch)
 
 ROOT = watch.ROOT          # the module owns the boundary; do not recompute it
-SCRATCH = ROOT / "tmp/test-writer-watch-cleanup"
+SCRATCH = Path(os.environ["TMPDIR"]).resolve() / "test-writer-watch-cleanup"
 INFERIOR = "/bin/sleep"
 INFERIOR_SHA = hashlib.sha256(Path(INFERIOR).read_bytes()).hexdigest()
 
@@ -65,7 +65,7 @@ class CleanupTest(unittest.TestCase):
             import time
             time.sleep(0.02)
         self.assertTrue(identity.is_file(), "debugger did not publish its inferior")
-        config = {"output": str((ROOT / "tmp/test-writer-watch-cleanup" / case).relative_to(ROOT)),
+        config = {"output": str((SCRATCH / case).relative_to(ROOT)),
                   "executable": executable or {"file": "x", "sha256": INFERIOR_SHA}}
         return process, out, config
 
@@ -90,7 +90,7 @@ class CleanupTest(unittest.TestCase):
     def test_missing_identity_uses_the_parent_stop(self):
         process = subprocess.Popen(["/bin/sleep", "5"])
         self.addCleanup(lambda: process.poll() is None and process.kill())
-        config = {"output": str((ROOT / "tmp/test-writer-watch-cleanup/no-identity").relative_to(ROOT)),
+        config = {"output": str((SCRATCH / "no-identity").relative_to(ROOT)),
                   "executable": {"file": "x", "sha256": INFERIOR_SHA}}
         calls = []
         code = watch.cleanup(process, config, stop_parent=lambda p: calls.append(p) or process.kill() or -15)

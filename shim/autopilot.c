@@ -1082,6 +1082,7 @@ static long fps_prev_t;
 
 void SDL_GL_SwapBuffers(void) {
     static swapfn real_swap;
+    static void (*route_clock)(long, unsigned long, unsigned long, unsigned long, unsigned long);
     static void (*route_snapshot)(long, long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long);
     static int (*route_capture_phase_ready)(void);
     static void (*route_sample_frame)(unsigned long);
@@ -1094,6 +1095,14 @@ void SDL_GL_SwapBuffers(void) {
     static uint32_t bridge_sequence;
     static int route_resolved;
     if (!route_resolved) {
+        const char *clock_requested = getenv("SACRED_ROUTE_CLOCK");
+        if (clock_requested && *clock_requested) {
+            route_clock = dlsym(RTLD_DEFAULT, "sacred_route_clock");
+            if (!route_clock) {
+                fprintf(stderr, "[autopilot] native frame clock observer requested but unavailable\n");
+                _exit(2);
+            }
+        }
         route_snapshot = dlsym(RTLD_DEFAULT, "sacred_route_snapshot");
         route_capture_phase_ready = dlsym(RTLD_DEFAULT, "sacred_route_capture_phase_ready");
         if (route_snapshot && !route_capture_phase_ready) {
@@ -1192,6 +1201,7 @@ void SDL_GL_SwapBuffers(void) {
     if (route_cursor_frame) route_cursor_frame(frames);
     if (route_font_frame) route_font_frame(frames);
     long t = now_ms() - t0_ms;
+    if (route_clock) route_clock(t, frames, completed_steps, queued_events, delivered_events);
     for (int i = 0; i < nshot; i++)
         if (!shot_done[i] && t >= shot_at[i]) {
             /* A requested source window belongs to one snapshot only. Other

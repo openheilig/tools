@@ -1,15 +1,23 @@
 #!/bin/sh
 # Explicit user entry point, not an automatically spawned helper.
 set -eu
-BINARY=$(dirname -- "$(realpath -- "$0")")
+BINARY=$(/usr/bin/dirname -- "$(/usr/bin/realpath -- "$0")")
 ROOT=$(CDPATH= cd -- "$BINARY/../../../.." && pwd)
 PROFILE="$ROOT/.omp/main-workflow.json"
+if [ "$#" -ge 2 ] && [ -d "$1" ]; then
+    ROOT=$(CDPATH= cd -- "$1" && pwd)
+    case "$2" in
+        /*) PROFILE=$2 ;;
+        *) PROFILE=$ROOT/$2 ;;
+    esac
+    shift 2
+fi
 if [ ! -r "$PROFILE" ]; then
     printf '%s\n' "Missing OpenHeilig workflow profile: $PROFILE" >&2
     exit 1
 fi
 cd "$ROOT"
-"$BINARY/engine_guard.py" startup >&2
+/usr/bin/python3 -IB "$BINARY/engine_guard.py" startup >&2
 export SACRED_PORT="$ROOT/tmp/m001-oracle/engine"
 export SACRED_INSTALL="${SACRED_INSTALL:-$ROOT/install}"
 exec omp --no-title --config "$PROFILE" "$@"

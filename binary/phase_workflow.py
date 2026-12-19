@@ -6,8 +6,6 @@ import json
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[4]
-STATE = ROOT / 'plans/milestone-0.0.1-audit/release-todos.json'
 WORK_FIELDS = ('question', 'expected_evidence', 'allowed_changes', 'check', 'stop_condition')
 
 
@@ -34,6 +32,10 @@ def verify_binding(binding, root):
         raise ValueError('acceptance evidence must stay inside the workspace')
     if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != binding.get('sha256'):
         raise ValueError(f'acceptance evidence is missing or changed: {name}')
+
+
+ROOT = Path(__file__).resolve().parents[4]
+STATE = ROOT / 'plans/milestone-0.0.1-audit/release-todos.json'
 
 
 def check(state, root=ROOT, packet=None):
@@ -129,10 +131,15 @@ def check(state, root=ROOT, packet=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--workspace', type=Path, default=ROOT, help='root for relative evidence bindings')
+    parser.add_argument('--state', type=Path, default=STATE, help='local worklist JSON')
     parser.add_argument('--packet', help='Require this packet to be the current one; does not select later work')
     args = parser.parse_args(argv)
     try:
-        result = check(json.loads(STATE.read_text()), ROOT, args.packet)
+        root = args.workspace.resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError('workspace must be a directory')
+        result = check(json.loads(args.state.read_text()), root, args.packet)
     except (OSError, ValueError) as error:
         print(f'phase workflow refused: {error}', file=sys.stderr)
         return 1

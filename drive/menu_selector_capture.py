@@ -16,12 +16,12 @@ import time
 from PIL import Image
 
 SELF = Path(__file__).resolve()
-ROOT = SELF.parents[4]
-INSTALL = ROOT / 'install'
-WORKLIST = ROOT / 'plans/milestone-0.0.1-audit/release-todos.json'
-CLAIM = ROOT / 'tmp/workflow-reference-20261016/native-launch-claims/selector-pose-series-v5.json'
-FAILED = ROOT / 'tmp/menu-witness-1796193713'
-SDL_SOURCE = FAILED / 'sdl-probe.c'
+ROOT: Path
+INSTALL: Path
+WORKLIST: Path | None = None
+CLAIM: Path
+SDL_SOURCE: Path
+EVIDENCE: list[Path]
 BINARY = '8784ae11f876d1c7aeb2f9afeb4d721c8c6ac0c1788ac71b5d817095812528a4'
 KIND = 'selector-pose-series-v5'
 PAX = ('hero06.pax', 'hero07.pax')
@@ -90,13 +90,7 @@ def bind_inputs():
     need(sha(INSTALL / 'sacred') == BINARY, 'selected Linux Gold binary differs')
     paths = [SELF, WORKLIST, INSTALL / 'sacred', INSTALL / 'play.sh', INSTALL / 'settings.cfg',
              INSTALL / 'lgp-state/saveindex', *(INSTALL / 'save' / name for name in PAX)]
-    paths.extend([SDL_SOURCE, FAILED / 'run.json', FAILED / 'sdl-backtrace.log',
-                  FAILED / 'sdl-modern-X.log'])
-    paths.append(ROOT / 'tmp/menu-witness-x11-1796194024/underworld-idle.png')
-    paths.append(ROOT / 'tmp/menu-witness-underworld-v3/title-neutral.png')
-    paths.extend(ROOT / 'tmp/menu-witness-x11-1796194024' / name for name in
-                 ('ancaria-idle.png', 'ancaria-selected.png', 'title-return.png', 'run.json'))
-    paths.extend(ROOT / 'tmp/menu-witness-underworld-v4' / name for name in ('underworld-selected.png', 'run.json'))
+    paths.extend([SDL_SOURCE, *EVIDENCE])
     for dirname in ('lib', 'shim', 'pak', 'font', 'conf', 'xfonts', 'resource', 'scripts/us'):
         paths.extend(p for p in (INSTALL / dirname).rglob('*') if p.is_file())
     tools = ('bwrap', 'Xvfb', 'xdpyinfo', 'xdotool', 'import', 'python3', 'gcc', 'ffmpeg', 'ffprobe')
@@ -317,12 +311,33 @@ def run_menu(out):
 
 
 def main():
+    global ROOT, INSTALL, WORKLIST, CLAIM, SDL_SOURCE, EVIDENCE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--review', type=Path, help='execute only with a Main-reviewed, exact offline qualification')
+    parser.add_argument('--workspace', type=Path, required=True)
+    parser.add_argument('--install', type=Path, required=True)
+    parser.add_argument('--state', type=Path, required=True)
+    parser.add_argument('--scratch', type=Path, required=True)
+    parser.add_argument('--sdl-source', type=Path, required=True)
+    parser.add_argument('--evidence', type=Path, nargs=11, required=True,
+                        help='local comparison files: three runs, two SDL logs, and six selector frames')
     args = parser.parse_args()
+    ROOT = args.workspace.resolve(strict=True)
+    INSTALL = args.install.resolve(strict=True)
+    WORKLIST = args.state.resolve(strict=True)
+    scratch = args.scratch.resolve(strict=True)
+    SDL_SOURCE = args.sdl_source.resolve(strict=True)
+    EVIDENCE = [path.resolve(strict=True) for path in args.evidence]
+    CLAIM = ROOT / 'tmp/workflow-reference-20261016/native-launch-claims/selector-pose-series-v5.json'
+    need(all(path.is_relative_to(ROOT) for path in (INSTALL, WORKLIST, scratch, SDL_SOURCE, *EVIDENCE)),
+         'menu inputs must be inside the declared workspace')
+    need(scratch.is_dir() and not scratch.is_relative_to(INSTALL)
+         and not scratch.is_relative_to(SELF.parents[1]), 'scratch overlaps protected inputs')
+    need(len(set(EVIDENCE)) == 11 and all(path.is_file() for path in EVIDENCE),
+         'menu evidence requires eleven distinct local files')
     out = args.output.resolve()
-    need(out.parent == ROOT / 'tmp', 'menu witness output must be a private direct child of workspace tmp')
+    need(out.parent == scratch, 'menu witness output must be a direct child of private scratch')
     current_pause()
     qual = out / 'qualification.json'
     report = {'kind': KIND, 'scope': SCOPE, 'executed': False, 'offline_controls': True,

@@ -1,0 +1,181 @@
+"""Exercise real hooks, refs, aliases and patch transfer in disposable local repositories."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+BINARY = Path(__file__).resolve().parents[1]
+DEV = 'integration/engine-4.8'
+BACKUP = 'refs/backup/engine-20261219/'
+
+
+class EngineGuardTests(unittest.TestCase):
+    def command(self, cwd, *args, ok=True, data=None):
+        proc = subprocess.run(args, cwd=cwd, env=self.env, input=data, capture_output=True, timeout=15)
+        if (proc.returncode == 0) != ok:
+            self.fail(f'{args}: {proc.returncode}: {proc.stdout!r} {proc.stderr!r}')
+        return proc.stdout
+
+    def git(self, cwd, *args, **kwargs):
+        return self.command(cwd, 'git', *args, **kwargs).strip().decode()
+
+    def record(self, repo, message, **kwargs):
+        # These are disposable hook consumers, never the developer's checkout.
+        self.git(repo, 'commit', '-qm', message, '--allow-empty', **kwargs)
+
+    def doctor(self, *args, **kwargs):
+        return self.command(self.root, self.root / 'doctor', *args, **kwargs)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(dir=BINARY.parents[2], prefix='guard-test-')
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / 'workspace with spaces'
+        self.private = self.root / 'donotpublish'
+        oracle = self.private / 'tmp/m001-oracle'
+        binary = oracle / 'tools/binary'
+        binary.mkdir(parents=True)
+        self.env = dict(PATH=os.environ['PATH'], HOME=tmp.name, GIT_CONFIG_NOSYSTEM='1',
+                        GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='test@example.invalid',
+                        GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='test@example.invalid')
+        self.public = self.root / 'engine'
+        self.dev = oracle / 'engine'
+        self.upstream = self.root / 'upstream.git'
+        self.guard = binary / 'engine_guard.py'
+        self.launcher = binary / 'openheilig-main.sh'
+        for path in (self.guard, self.launcher):
+            shutil.copy2(BINARY / path.name, path)
+        self.git(self.root, 'init', '-q', '-b', 'main', self.public)
+        (self.public / 'main.gd').write_text('extends Node\n')
+        self.git(self.public, 'add', 'main.gd')
+        self.record(self.public, 'published')
+        self.git(self.root, 'clone', '-q', '--bare', self.public, self.upstream)
+        self.git(self.public, 'remote', 'add', 'origin', self.upstream)
+        self.git(self.public, 'fetch', '-q', 'origin')
+        self.record(self.public, 'local main')
+        self.git(self.public, 'worktree', 'add', '-q', '-b', DEV, self.dev)
+        for checkout in (self.public, self.dev):
+            (checkout / 'main.gd').write_text('extends Node2D\n')
+            (checkout / 'draft.md').write_text('saved local work\n')
+        self.git(self.dev, 'add', 'main.gd', 'draft.md')
+        self.record(self.dev, 'saved public worktree')
+        self.git(self.dev, 'update-ref', BACKUP + 'main-working-state', 'HEAD')
+        self.git(self.dev, 'update-ref', BACKUP + 'candidate-working-state', 'HEAD^')
+        self.git(self.dev, 'branch', 'legacy', 'HEAD')
+        self.alias = self.private / 'godot-port'
+        self.alias.symlink_to('../engine')
+        (self.private / '.omp').mkdir()
+        (self.private / '.omp/main-workflow.json').write_text('{}')
+        self.command(self.root, self.guard, 'install')
+
+    def test_only_integration_checkout_can_commit(self):
+        self.doctor()
+        old = self.git(self.public, 'rev-parse', 'main')
+        self.record(self.public, 'forbidden', ok=False)
+        self.git(self.public, 'commit', '--allow-empty', '--no-verify', '-qm', 'still forbidden', ok=False)
+        self.assertEqual(self.git(self.public, 'rev-parse', 'main'), old)
+        self.git(self.dev, 'branch', 'second-line', ok=False)
+        self.git(self.dev, 'update-ref', 'refs/heads/legacy', 'HEAD^', ok=False)
+        self.git(self.dev, 'switch', '-q', 'legacy')
+        self.record(self.dev, 'wrong branch', ok=False)
+        self.doctor(ok=False)
+        self.git(self.dev, 'switch', '-q', DEV)
+        (self.dev / 'main.gd').write_text('extends Node3D\n')
+        self.git(self.dev, 'add', 'main.gd')
+        self.doctor(ok=False)
+        self.record(self.dev, 'normal development')
+        self.doctor()
+        self.assertEqual(self.git(self.dev, 'log', '-1', '--format=%s'), 'normal development')
+
+    def test_baseline_untracked_content_index_and_alias_drift(self):
+        self.command(self.root, self.guard, 'install')
+        self.assertEqual(self.alias.resolve(), self.dev)
+        self.assertEqual((self.public / 'draft.md').read_text(), 'saved local work\n')
+        (self.public / 'draft.md').write_text('changed\n')
+        self.doctor(ok=False)
+        self.command(self.root, self.guard, 'install', ok=False)
+        (self.public / 'draft.md').write_text('saved local work\n')
+        (self.public / 'unexpected.gd').touch()
+        self.doctor(ok=False)
+        (self.public / 'unexpected.gd').unlink()
+        self.git(self.public, 'add', 'main.gd')
+        self.doctor(ok=False)
+        self.git(self.public, 'restore', '--staged', 'main.gd')
+        self.alias.unlink()
+        self.alias.symlink_to('../engine')
+        self.doctor(ok=False)
+        self.command(self.root, self.guard, 'install')
+        self.doctor()
+
+    def test_push_refusals_include_tags_main_and_disguised_private_refs(self):
+        before = self.git(self.upstream, 'show-ref')
+        for repo, ref in [(self.public, 'main'), (self.dev, 'HEAD:refs/heads/clean'),
+                          (self.dev, 'HEAD:refs/tags/release'), (self.dev, ':refs/heads/main')]:
+            self.git(repo, 'push', 'origin', ref, ok=False)
+        self.assertEqual(self.git(self.upstream, 'show-ref'), before)
+
+    def test_hook_tampering_is_not_silently_overwritten(self):
+        hook = self.public / '.git/hooks/pre-push'
+        hook.write_text('#!/bin/sh\nexit 0\n')
+        self.doctor(ok=False)
+        self.command(self.root, self.guard, 'install', ok=False)
+        self.assertIn('exit 0', hook.read_text())
+
+    def test_startup_routes_to_candidate_and_detects_external_contributions(self):
+        omp = self.root / 'omp'
+        omp.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD" "$SACRED_PORT" "$@"\n')
+        omp.chmod(0o700)
+        self.env['PATH'] = str(self.root) + ':' + self.env['PATH']
+        self.env['SACRED_PORT'] = str(self.public)
+        args = self.command(self.public, self.root / 'openheilig-main', 'one argument').decode().splitlines()
+        self.assertEqual(args[:2], [str(self.private), str(self.dev)])
+        self.assertEqual(args[-1], 'one argument')
+        (self.dev / 'in-progress.gd').touch()
+        self.doctor(ok=False)
+        self.command(self.root, self.launcher)
+        (self.dev / 'in-progress.gd').unlink()
+        other = self.root / 'independent'
+        self.git(self.root, 'clone', '-q', self.upstream, other)
+        self.record(other, 'incoming')
+        self.git(other, 'push', '-q', 'origin', 'main')
+        self.command(self.root, self.launcher, ok=False)
+        self.git(self.dev, 'fetch', '-q', 'origin')
+        self.doctor(ok=False)
+        self.record(self.dev, 'ignore incoming', ok=False)
+        self.git(self.dev, 'merge', '-q', '--no-edit', 'origin/main')
+        self.doctor('--remote')
+
+    def test_export_is_review_bound_and_applies_to_clean_public_base(self):
+        review = self.doctor('review', 'main.gd')
+        digest = review.splitlines()[-1].decode().split()[-1]
+        self.doctor('export', '--approve', '0' * 64, 'main.gd', ok=False)
+        (self.dev / 'main.gd').write_text('extends Control\n')
+        self.doctor('export', '--approve', digest, 'main.gd', ok=False)
+        self.git(self.dev, 'add', 'main.gd')
+        self.record(self.dev, 'new content')
+        self.doctor('export', '--approve', digest, 'main.gd', ok=False)
+        digest = self.doctor('review', 'main.gd').splitlines()[-1].decode().split()[-1]
+        patch = Path(self.doctor('export', '--approve', digest, 'main.gd').decode().strip())
+        target = self.root / 'clean'
+        self.git(self.root, 'clone', '-q', self.upstream, target)
+        self.git(target, 'apply', '--index', patch)
+        self.assertEqual(self.git(target, 'diff', '--cached', '--name-only'), 'main.gd')
+        self.assertEqual((target / 'main.gd').read_text(), 'extends Control\n')
+        self.assertFalse((target / 'draft.md').exists())
+        self.assertEqual(self.git(target, 'rev-list', '--count', 'HEAD'), '1')
+
+    def test_unsafe_exports_are_refused_before_review(self):
+        for bad in ['../main.gd', '.', ':(glob)**', 'draft.md', 'save.pax', 'private.sqlite', 'world']:
+            self.doctor('review', bad, ok=False)
+        (self.dev / 'world').mkdir()
+        (self.dev / 'world/link.gd').symlink_to('../main.gd')
+        (self.dev / 'world/secret.gd').write_text('const TOKEN = "do-not-export"\n')
+        (self.dev / 'world/trace.gd').write_bytes(b'\x00\x01binary')
+        (self.dev / 'world/path.gd').write_text('/home/person/donotpublish/private\n')
+        self.git(self.dev, 'add', 'world')
+        self.record(self.dev, 'private fixtures')
+        for path in (self.dev / 'world').iterdir():
+            result = self.doctor('review', 'main.gd', 'world/' + path.name, ok=False)
+            self.assertEqual(result, b'')
+        self.assertFalse(list((self.private / 'tmp').glob('engine-export-*')))

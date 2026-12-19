@@ -28,6 +28,20 @@ class EngineGuardTests(unittest.TestCase):
     def doctor(self, *args, **kwargs):
         return self.command(self.root, self.root / 'doctor', *args, **kwargs)
 
+    def test_retention_reports_new_and_replaced_roots_without_adopting_them(self):
+        target = self.private / 'tmp/work'
+        target.mkdir()
+        (target / 'save').write_text('keep')
+        (self.private / 'tmp/alias').symlink_to(target)
+        self.doctor('retention', '--refresh')
+        self.assertIn(b'unlisted=0', self.doctor())
+        target.rename(target.with_name('original'))
+        target.mkdir()
+        report = self.doctor('retention', ok=False)
+        self.assertIn(b'unlisted=1', report)
+        self.assertIn(b'replaced=1', report)
+        self.assertEqual((self.private / 'tmp/original/save').read_text(), 'keep')
+
     def test_stale_evidence_blocks_doctor(self):
         self.guard.with_name('evidence_progress.stale').touch()
         self.doctor('progress', ok=False)
@@ -73,6 +87,7 @@ class EngineGuardTests(unittest.TestCase):
         (binary / 'evidence_progress.py').write_text(
             "import sys\nfrom pathlib import Path\n"
             "sys.exit(sys.argv[1:] != ['check'] or Path(__file__).with_suffix('.stale').exists())\n")
+        shutil.copy2(BINARY / 'retention.py', binary)
         for path in (self.guard, self.launcher):
             shutil.copy2(BINARY / path.name, path)
         self.git(oracle / 'tools', 'add', 'binary')

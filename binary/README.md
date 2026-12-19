@@ -151,6 +151,21 @@ private engine `docs/workflow.md`; never mechanically transplant addresses.
 there and 29 of 2413 are in `sacred_orig`. Verify original-build citations on
 `sacred_orig`; keep patched-build results labelled separately.
 
+## Private retention reporting
+
+Normal doctor and startup report the last `donotpublish/audit/retention.json`
+snapshot and compare the immediate `tmp/` entries by device, inode and type.
+`./doctor retention` names added, missing or replaced entries and fails on
+that drift; ordinary development receives a warning. A replacement inside
+an existing directory is not detected by this fast check.
+
+After reviewing drift, `./doctor retention --refresh` inventories all top-level
+temporary files, aliases and workspaces, including nested file counts, pins,
+managed receipts and access failures. It does not follow directory aliases.
+Reported allocated bytes can include hard links and shared Btrfs extents and
+are not a prediction of reclaimable space. Refresh replaces the inventory
+atomically. It never adopts a legacy profile or deletes data.
+
 ## Evidence inventory maintenance
 
 From the integrated tools checkout, run `python3 -B binary/evidence_progress.py sync`

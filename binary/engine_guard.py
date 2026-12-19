@@ -227,12 +227,24 @@ def main():
     sub.add_parser('startup', help='check live drift before a session; allow local work in progress')
     sub.add_parser('harness', help='offline harness preflight; report local work in progress')
     sub.add_parser('progress', help='check evidence, relations and dashboard, including local edits')
+    sub.add_parser('retention', help='report private scratch inventory drift; never delete').add_argument(
+        '--refresh', action='store_true', help='inventory current workspace roots without following links')
     sub.add_parser('review', help='print proposed public patch and approval digest').add_argument('paths', nargs='+')
     export = sub.add_parser('export', help='write the approved patch to a new private directory; never push')
     export.add_argument('--approve', required=True)
     export.add_argument('paths', nargs='+')
     args = parser.parse_args()
     op = args.operation
+    if op in (None, 'startup', 'retention'):
+        command = [sys.executable, '-B', SCRIPT.with_name('retention.py')]
+        if op == 'retention':
+            command.append('--refresh' if args.refresh else '--verbose')
+        result = subprocess.run(command, env=ENV, timeout=300 if op == 'retention' else 15)
+        if op == 'retention':
+            require(not result.returncode, 'retention manifest needs review')
+            return
+        if result.returncode:
+            print('Retention warning: inspect ./doctor retention before refreshing.', file=sys.stderr)
     if op in (None, 'startup', 'progress'):
         result = subprocess.run([sys.executable, '-B', SCRIPT.with_name('evidence_progress.py'), 'check'],
                                 env=ENV, timeout=30)

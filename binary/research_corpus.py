@@ -138,9 +138,9 @@ def units(path, text):
     elif path.suffix == '.json':
         data = json.loads(text)
         if 'records' in data:
-            for group in ('records', 'topics'):
+            for group, kind in [('records', 'assessment'), ('topics', 'topic'), ('cross_build', 'cross-build role')]:
                 for i, row in enumerate(data.get(group, [])):
-                    yield f'/{group}/{i}', row['title'], 'assessment' if group == 'records' else 'topic', json.dumps(row)
+                    yield f'/{group}/{i}', row.get('title') or row['role'], kind, json.dumps(row)
         else:
             category = {'balance-keymap.json': 'balance offset', 'script-opcodes.json': 'dispatch case'}[path.name]
             for key, value in data.items():

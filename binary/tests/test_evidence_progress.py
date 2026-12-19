@@ -54,6 +54,22 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(ep.primary_claims(claims), {1: function, 2: branch})
         self.assertEqual(ep.primary_claims(reversed(claims)), {1: function, 2: branch})
 
+    def test_identity_credit_is_cumulative_and_deduplicated(self):
+        rows = [ep.identity('sub_1', 'cCreature__vf27', 'rtti=cCreature__vf27', False, False),
+                ep.identity('sub_2', 'cCreature__pickupItem', 'assert=cCreature__pickupItem; rtti=cCreature__vf01', True, False),
+                ep.identity('sub_3', 'sub_3', '', False, True),
+                ep.identity('sub_4', 'sub_4', '', False, False)]
+        self.assertEqual([r[0] for r in rows], ['S1a', 'S1b', 'S1b', 'S0'])
+        self.assertEqual(rows[1][1], ['RTTI', 'assert', 'documented'])
+        self.assertEqual(ep.identity('cCreature::pickupItem', 'cCreature::pickupItem', '', False, False)[0], 'S1b')
+        self.assertEqual(ep.identity('handler', 'handler', '', False, False)[0], 'S1a')
+        self.assertEqual(ep.identity('sub_5', 'sub_5', 'docs=provenance only', False, False)[0], 'S0')
+
+    def test_structural_byte_weight_does_not_imply_purpose(self):
+        rows = [('S1a', 100), ('S1b', 8), ('S0', 2)]
+        self.assertEqual(ep.identity_counts(rows), {'S1a': 108, 'S1b': 8})
+        self.assertEqual(ep.identity_counts([]), {'S1a': 0, 'S1b': 0})
+
     def test_denominator_change_requires_version(self):
         first = dict(version=[1, 1], cohort=['functions', 'behaviours'], digest='old')
         changed = dict(first, cohort=['functions', 'new'], digest='new')

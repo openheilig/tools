@@ -189,8 +189,12 @@ global-consumer census, leaving unknown offsets or globals null.
 `progress_claim` keeps overlapping studies separate. `progress_disposition`
 records the exact-start triage, including withheld credit. For the findings
 log its locator is a finding ID, not a physical line.
-Only the assessed subset of `progress_owner`
-carries explicit semantic grades. See the [classification rules](../../research/engine/progress-method.md#corpus-classification).
+Join `progress_identity` on `(build,address)` for exclusive `S0`, `S1a`,
+`S1b` or `excluded` identity grades, overlapping routes and cross-build
+evidence. `progress_owner.level` remains numeric: 1 includes both S1 tiers;
+2–5 still require explicit whole-function assessments. `progress_owner.spec`
+is null without a scoped study, even for an inferred purpose. Dashboard
+thresholds and byte counts are cumulative. See the [classification rules](../../research/engine/progress-method.md#corpus-classification).
 
 ## RE progress dashboard
 

@@ -283,7 +283,7 @@ def render_chart(out_png, out_svg, metrics):
 
     rows = [
         ("Original nonempty exports", metrics["nonempty"], total),
-        ("Linux callable identities", ident["identified"], ident["callables_union"]),
+        ("August call-target census", ident["identified"], ident["callables_union"]),
         ("Static script records", ops["script_records_total"], ops["script_records_total"]),
         ("Behaviour-table names", ops["named_by_behaviour_table"], ops["opcodes_total"]),
     ]
@@ -295,6 +295,7 @@ def render_chart(out_png, out_svg, metrics):
 
     snapshot = metrics['entries'][-1] if metrics['entries'] else None
     semantic_note = "No versioned semantic inventory available."
+    identity_note = "Earlier inventories did not distinguish structural identity from purpose."
     implementation_note = "Queue units, not game coverage:  " + metrics["workload"]
     parity_note = metrics["gates"]
     if snapshot:
@@ -303,14 +304,18 @@ def render_chart(out_png, out_svg, metrics):
             data = groups[axis]
             return '   ·   '.join(f"{axis}{n}+: {data['supported'][n]:,}/{data['total']:,}" for n in range(start, end))
         corpus = snapshot.get('corpus')
-        semantic_note = counts('S', 3, 6) + f"   ·   {groups['S']['supported'][1]:,} assessed"
+        semantic_note = counts('S', 3, 6)
         if corpus:
-            semantic_note += f"   ·   {corpus['units']['finding']:,} findings indexed across {corpus['documents']} research files"
+            semantic_note += f"   ·   {corpus['owners']:,} explicit owner assessments   ·   {corpus['units']['finding']:,} findings indexed"
+        if 'identity' in groups:
+            ids = groups['identity']
+            identity_note = (f"Of {groups['S']['total']:,} eligible Linux functions, {ids['S1a']:,} have an identity (S1a). "
+                             f"Of those, {ids['S1b']:,} have an identified purpose (S1b).")
         implementation_note = counts('I', 2, 5) + "   ·   catalogued behaviours only"
         parity_note = counts('I', 5, 6) + '   ·   ' + metrics['gates']
     sections = [
         ("Semantic understanding", "Documented lower bounds",
-         "S3: algorithm understood. S4: independently verified. S5: specified for reimplementation.",
+         identity_note,
          semantic_note),
         ("Implementation", "Playable early alpha",
          "Ordinary play: Ancaria Quest 44 and Underworld Quest 32. Prepared Dwarf fixture: Quest 37 reload.",
@@ -326,7 +331,7 @@ def render_chart(out_png, out_svg, metrics):
         text(.343, y, status, 12, NAMED, True)
         text(.045, y - .045, detail)
         text(.045, y - .083, note, 9.5, MUTED)
-    text(.045, .067, "Linux identities: 15 Aug 2026    /    Original export audit: 12 Oct    /    Recovery: 19 Oct    /    Route evidence: Dec 2026", 9, MUTED)
+    text(.045, .067, "S3 algorithm understood    /    S4 independently verified    /    S5 specified for reimplementation    /    August census: 15 Aug 2026", 9, MUTED)
     out_png.parent.mkdir(parents=True, exist_ok=True)
     fingerprint = snapshot['digest'] if snapshot else 'unavailable'
     text(.045, .032, f"Inventory {fingerprint[:12]}    /    I2 functional    /    I3 integrated    /    I4 regression tested    /    I5 retail verified", 8, MUTED)

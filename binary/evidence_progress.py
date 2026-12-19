@@ -150,7 +150,7 @@ def inventory():
         require(row['scope'] in ('branch', 'function'), f'{addr:#x}: missing semantic scope')
         require(type(level) is int and 1 <= level <= 5 and (level < 4 or row['evidence'] and row['evidence'] != row['spec']), f'{addr:#x}: missing independent evidence')
         require(set(row['behaviours']) <= behaviours.keys() and len(set(row['behaviours'])) == len(row['behaviours']), f'{addr:#x}: invalid behaviour links')
-    return versions, behaviours, claims, topics, files
+    return versions, behaviours, claims, topics, files, semantics['cross_build']
 
 
 def exclusion(name, size, role):
@@ -163,32 +163,89 @@ def exclusion(name, size, role):
     return None
 
 
-def owners(db, specs):
+def identity(name, best, sources, documented, cross_build):
+    """Exclusive grade and overlapping provenance. Never infer an algorithm from a name."""
+    routes = []
+    slot = re.search(r'(?:__|::)vf[0-9]+$', best, re.I)
+    if slot or 'rtti=' in sources:
+        routes.append('RTTI')
+    if 'assert=' in sources:
+        routes.append('assert')
+    symbol = name and not name.startswith(('sub_', 'nullsub', 'unk_'))
+    if symbol:
+        routes.append('symbol')
+    if documented:
+        routes.append('documented')
+    if cross_build:
+        routes.append('cross-build')
+    descriptive = symbol and not slot and ('::' in name or name in ('main', 'pow', 'ufc_crypt', 'setup_salt', 'mk_keytab', 'output_conversion'))
+    if documented or cross_build or 'assert' in routes or descriptive:
+        return 'S1b', routes
+    return ('S1a' if routes else 'S0'), routes
+
+
+def identity_counts(rows):
+    counts = {'S1a': 0, 'S1b': 0}
+    for grade, weight in rows:
+        if grade in ('S1a', 'S1b'):
+            counts['S1a'] += weight
+        if grade == 'S1b':
+            counts['S1b'] += weight
+    return counts
+
+
+def correspondences(db, records):
+    path = 'research/engine/seraphim-native-route.md'
+    lines = (ROOT / path).read_text().lower().splitlines()
+    result = {}
+    for record in records:
+        line = record['line']
+        require(0 < line <= len(lines) and record['role'].strip(), 'invalid correspondence')
+        for build in (BUILD, 'win228eng', 'gold228-rus'):
+            addr = int(record[build], 16)
+            require(f'{addr:x}' in lines[line-1] and db.execute(
+                "SELECT 1 FROM functions WHERE build=? AND address=? AND variant='original'",
+                (build, addr)).fetchone(), f'cross-build mismatch at {path}:{line} ({build})')
+        key = int(record[BUILD], 16)
+        require(key not in result, 'duplicate correspondence')
+        result[key] = encode(dict(record, spec=path))
+    return result
+
+
+def owners(db, specs, peers):
     db.execute('ATTACH DATABASE ? AS recovered', (EFFECTIVE.as_uri() + '?mode=ro',))
     sha, = db.execute('SELECT binary_sha256 FROM builds WHERE build=?', (BUILD,)).fetchone()
     require(db.execute('SELECT binary_sha256 FROM recovered.builds WHERE build=?', (BUILD,)).fetchone() == (sha,), 'effective build mismatch')
     require(sha == '55ede8a88103672d48ecc28c440f59c92ec4365a77b0399ca95a67bd8681c995', 'semantic registry requires its staged Linux build')
-    rows = db.execute('''SELECT f.address,f.name,json_extract(f.data,'$.size'),e.role
+    with (ROOT / 'research/builds/armalion-source-tree.tsv').open() as stream:
+        catalogue = {(r['class'] + '__' + r['method']).casefold() for r in csv.DictReader(stream, delimiter=chr(9))}
+    rows = db.execute('''SELECT f.address,f.name,json_extract(f.data,'$.size'),e.role,f.best_name,
+            json_extract(f.data,'$.identity_join.name_sources')
         FROM functions f JOIN recovered.effective e USING(build,address)
         WHERE f.build=? AND f.variant='original' ORDER BY address''', (BUILD,))
-    result = {}
+    result, identities = {}, {}
     end = 0
-    for addr, name, size, role in rows:
+    for addr, name, size, role, best, sources in rows:
         reason = exclusion(name, size, role)
         require(size > 0 and (reason or addr >= end), f'overlapping owner {addr:#x}')
         if not reason:
             end = addr + size
         spec = specs.get(addr)
         require(not (reason and spec), f'excluded owner {addr:#x}')
-        # Names alone are leads. S0 records availability, not a negative assessment.
-        level = 0
+        grade, routes = identity(name, best, sources or '', bool(spec), addr in peers)
+        if 'assert' in routes and best.casefold() in catalogue:
+            routes.append('Armalion name')
+        if reason:
+            grade = 'excluded'
+        identities[addr] = (BUILD, addr, grade, best, ','.join(routes), peers.get(addr))
+        level = int(grade in ('S1a', 'S1b'))
         if spec:
             level = spec['level'] if spec['scope'] == 'function' else 1
         result[addr] = (BUILD, addr, size, reason, spec['system'] if spec else 'unmapped',
                         level, spec['review'] if spec else 'inferred',
                         encode(spec) if spec else None)
     require(len(result) == 16004 and specs.keys() <= result.keys(), f'incomplete Linux inventory or unknown owner: {specs.keys() - result.keys()}')
-    return sha, result
+    return sha, result, identities
 
 
 def leads(native):
@@ -202,6 +259,7 @@ def leads(native):
 
 TABLES = {
     **research_corpus.SCHEMA,
+    'progress_identity': 'build TEXT,address INTEGER,grade TEXT,best_name TEXT,routes TEXT,correspondence TEXT,PRIMARY KEY(build,address)',
     'progress_claim': 'address INTEGER,study TEXT,scope TEXT,level INTEGER,review TEXT,record TEXT,PRIMARY KEY(address,study)',
     'progress_owner': 'build TEXT,address INTEGER PRIMARY KEY,bytes INTEGER,excluded TEXT,system TEXT,level INTEGER,review TEXT,spec TEXT',
     'progress_behaviour': 'id TEXT PRIMARY KEY,system TEXT,level INTEGER,review TEXT,mode TEXT,record TEXT',
@@ -215,11 +273,12 @@ TABLES = {
 
 
 def collect(db):
-    versions, behaviours, claims, topics, files = inventory()
+    versions, behaviours, claims, topics, files, bindings = inventory()
     specs = primary_claims(claims)
-    sha, native = owners(db, specs)
+    sha, native, identities = owners(db, specs, correspondences(db, bindings))
     links = sorted({(addr, key) for addr, _, spec in claims for key in spec['behaviours']})
     tables = dict(progress_owner=list(native.values()), progress_link=links,
+                  progress_identity=list(identities.values()),
                   progress_claim=sorted((a, f, r['scope'], r['level'], r['review'], encode(r)) for a, f, r in claims),
                   progress_behaviour=sorted((k, b['system'], b['level'], b['review'], b['mode'], encode(b)) for k, b in behaviours.items()),
                   progress_topic=sorted((k, t['kind'], t['system'], encode(t)) for k, t in topics.items()),
@@ -234,6 +293,10 @@ def collect(db):
             'effective owner coverage mismatch')
     corpus['builds'] = builds
     corpus['owners'] = len(specs)
+    corpus['identity_routes'] = Counter(route for row in identities.values() if row[2] != 'excluded'
+                                        for route in row[4].split(',') if route)
+    corpus['best_named'] = sum(not r[3].startswith(('sub_', 'nullsub')) for r in identities.values())
+    corpus['excluded_named'] = sum(r[2] == 'excluded' and not r[3].startswith(('sub_', 'nullsub')) for r in identities.values())
     corpus['claims'] = len(claims)
     examined = specs.keys() | {r[0] for r in tables['progress_disposition']}
     exact = {r[3] for r in tables['progress_citation'] if r[4] == 'start' and not native[r[3]][3]}
@@ -245,6 +308,8 @@ def collect(db):
         functions = [r for r in native.values() if not r[3] and system in ('all', r[4])]
         units = [b for b in behaviours.values() if system in ('all', b['system'])]
         groups[system] = dict(S=coverage((r[5], r[6], 1) for r in functions),
+                              identity=identity_counts((identities[r[1]][2], 1) for r in functions),
+                              identity_bytes=identity_counts((identities[r[1]][2], r[2]) for r in functions),
                               bytes=coverage((r[5], r[6], r[2]) for r in functions),
                               I=coverage((b['level'], b['review'], 1) for b in units))
     queue = json.loads((ROOT / 'engine/docs/full-reimplementation-work-queue.json').read_text())
@@ -341,8 +406,16 @@ def dashboard(entries):
                          ('I', ['Assessed', 'Partial', 'Functional', 'Integrated', 'Regression tested', 'Retail verified'])]:
         for level, label in enumerate(labels):
             data = groups['all'][axis]
-            cells = [f'{axis}{level}+ {label}', cell(data, level), cell(data, level, 'reviewed')]
             size = groups['all']['bytes']
+            if axis == 'S' and level == 1 and 'identity' in groups['all']:
+                for grade, title in [('S1a', 'Structural identity'), ('S1b', 'Purpose identified')]:
+                    count = groups['all']['identity'][grade]
+                    weight = groups['all']['identity_bytes'][grade]
+                    lines.append(f"| {grade}+ {title} | {count:,}/{data['total']:,} ({percent(count, data['total'])}) "
+                                 f"| {cell(data, 1, 'reviewed')} | {weight:,}/{size['total']:,} ({percent(weight, size['total'])}) "
+                                 f"| {cell(size, 1, 'reviewed')} |")
+                continue
+            cells = [f'{axis}{level}+ {label}', cell(data, level), cell(data, level, 'reviewed')]
             cells += [cell(size, level), cell(size, level, 'reviewed')] if axis == 'S' else ['—', '—']
             lines.append('| ' + ' | '.join(cells) + ' |')
 
@@ -351,10 +424,20 @@ def dashboard(entries):
 
     if 'corpus' in current:
         c = current['corpus']
+        if 'identity' in groups['all']:
+            ids = groups['all']['identity']
+            lines += ['', '### Identity evidence', '',
+                      f"**{ids['S1a'] - ids['S1b']:,} structural only · {ids['S1b']:,} with an identified purpose.** "
+                      'S1a includes S1b. Class and virtual slot alone never establish purpose. '
+                      'An inferred name is not a verified behaviour.', '',
+                      f"The original Linux export has {c['best_named']:,} best-named records. "
+                      f"{c['excluded_named']:,} are outside the gameplay cohort. Documented roles also cover unnamed owners. "
+                      f"Overlapping sources on eligible owners: {describe(c['identity_routes'])}.", '',
+                      'The August call-target census uses a different denominator. Earlier snapshots did not split S1.']
         lines += ['', '### Research corpus', '',
                   f"**{c['documents']:,} research files · {c['units']['finding']:,} findings · "
                   f"{sum(c['builds'].values()):,} original records in {len(c['builds'])} builds.** "
-                  'Only explicit assessments contribute to S levels. The index includes negative and superseded results.',
+                  'Only explicit assessments contribute above S1b. The index includes negative and superseded results.',
                   '', f"**{c['claims']} positive assessments across {c['owners']} distinct Linux owners.** "
                   'Each owner contributes its bytes once. Branch assessments by scope, including overlapping studies: '
                   + describe(c['branches']) + '.',
@@ -375,7 +458,7 @@ def dashboard(entries):
                   '', f"Code references: {describe(c['matches'])}. {c['candidates']:,} distinct candidate Linux owners. "
                   'An address inside a span is not an entry point or proof that the builds match.',
                   '', 'See [classification rules](engine/progress-method.md#corpus-classification) and the [findings log](log/README.md).']
-    lines += ['', f"**{groups['unmapped']['S']['total']:,} eligible owners have no credit beyond recovery.** "
+    lines += ['', f"**{groups['all']['S']['total'] - groups['all']['S']['supported'][1]:,} eligible owners have no credit beyond recovery.** "
               'An S4 or S5 count of zero means no whole-function evidence at that level in this inventory, not zero research.',
               '', 'Original Linux owners only. Other builds and supplements do not add gameplay units. '
               'Excluded: ' + describe(current['exclusions']) + '.',
@@ -387,21 +470,27 @@ def dashboard(entries):
               '', '### Subsystem coverage', '',
               'S columns count assigned native owners, not every function a subsystem might need. '
               'I columns count catalogued behaviours. Unknown I levels have no credit and are not proven missing.', '',
-              '| System | S3+ | S4+ | S5+ | I2+ | I3+ | I4+ | I5 | Unknown I |',
-              '|---|---:|---:|---:|---:|---:|---:|---:|---:|']
+              '| System | S1a+ | S1b+ | S3+ | S4+ | S5+ | I2+ | I3+ | I4+ | I5 | Unknown I |',
+              '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+
+    def identity_cells(group):
+        total = group['S']['total']
+        if not total or 'identity' not in group:
+            return ['—', '—']
+        return [f"{group['identity'][grade]:,}/{total:,}" for grade in ('S1a', 'S1b')]
     for system in SYSTEMS + ['unmapped']:
         g = groups[system]
         cells = [cell(g['S'], i) for i in (3, 4, 5)] + [cell(g['I'], i) for i in (2, 3, 4, 5)]
-        lines.append('| ' + ' | '.join([system, *cells, str(g['I']['unknown'])]) + ' |')
+        lines.append('| ' + ' | '.join([system, *identity_cells(g), *cells, str(g['I']['unknown'])]) + ' |')
     lines += ['', '### Inventory history', '',
               'Compare within a version. A version change can add units without a regression. '
               'Full cumulative counts, review status and byte weights for each subsystem are in the history file.', '',
-              '| Date | S/I versions | S3+ | S4+ | S5+ | I2+ | I3+ | I4+ | I5 |',
-              '|---|---|---:|---:|---:|---:|---:|---:|---:|']
+              '| Date | S/I versions | S1a+ | S1b+ | S3+ | S4+ | S5+ | I2+ | I3+ | I4+ | I5 |',
+              '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
     for entry in entries[-12:]:
         g = entry['groups']['all']
         cells = [cell(g['S'], i) for i in (3, 4, 5)] + [cell(g['I'], i) for i in (2, 3, 4, 5)]
-        lines.append('| ' + ' | '.join([entry['date'], '/'.join(map(str, entry['version'])), *cells]) + ' |')
+        lines.append('| ' + ' | '.join([entry['date'], '/'.join(map(str, entry['version'])), *identity_cells(g), *cells]) + ' |')
     if len(entries) == 1:
         lines += ['', 'First baseline. No trend yet.']
     else:

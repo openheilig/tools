@@ -1,0 +1,59 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import evidence_progress as ep
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_cumulative_weight_and_review(self):
+        rows = [(4, 'reviewed', 17), (3, 'inferred', 3), (None, 'inferred', 80)]
+        self.assertEqual(ep.coverage(rows), {'total': 100, 'unknown': 80,
+            'supported': [20, 20, 20, 20, 17, 0], 'reviewed': [17, 17, 17, 17, 17, 0]})
+        self.assertEqual(ep.percent(0, 0), '—')
+        self.assertEqual(ep.percent(0, 25), '0%')
+        self.assertNotEqual(ep.percent(1, 15000), '0%')
+
+    def test_ordinary_and_qualified_are_not_inferred_from_files(self):
+        row = dict(id='arrival', level=3, review='inferred', implementation='engine/a.gd',
+                   evidence='engine/results.md', mode='fixture', test='engine/tools/movement_input_check.gd',
+                   parity=None, difference=False)
+        with self.assertRaises(ValueError):
+            ep.admit(row)
+        row.update(mode='ordinary', level=4)
+        ep.admit(row)
+        row.update(level=5, parity='engine/results.md')
+        with self.assertRaises(ValueError):
+            ep.admit(row)
+        row.update(level=None, parity=None)
+        ep.admit(row)
+
+    def test_aliases_and_scaffolding_do_not_hide_ordinary_owners(self):
+        self.assertEqual(ep.exclusion('x', 30, 'interior_alias'), 'aliases')
+        self.assertEqual(ep.exclusion('.open', 6, 'owner'), 'imports/PLT')
+        self.assertEqual(ep.exclusion('ctor_003', 17, 'owner'), 'runtime')
+        self.assertIsNone(ep.exclusion('sub_8000000', 6, 'owner'))
+
+    def test_trend_reports_changed_denominator_and_unknown(self):
+        def snapshot(n):
+            group = dict(S=ep.coverage([]), bytes=ep.coverage([]),
+                         I=ep.coverage([(2, 'inferred', 1), (None, 'inferred', n)]))
+            return dict(version=[1, 1+n], date='2026-12-19', digest='abc', topics={}, modes={},
+                        links=0, leads=0, branches={}, differences=0, contexts={}, exclusions={},
+                        groups=dict.fromkeys(['all', 'unmapped', *ep.SYSTEMS], group))
+        report = ep.dashboard([snapshot(0), snapshot(1)])
+        self.assertIn('1/2 (50.0%)', report)
+        self.assertIn('| all | +0 | +0 | +0 | +0 | +1 | +0 |', report)
+        self.assertIn('First baseline', ep.dashboard([snapshot(0)]))
+
+    def test_denominator_change_requires_version(self):
+        first = dict(version=[1, 1], cohort=['functions', 'behaviours'], digest='old')
+        changed = dict(first, cohort=['functions', 'new'], digest='new')
+        with self.assertRaises(ValueError):
+            ep.advance([first], changed)
+        self.assertEqual(ep.advance([first], first), [first])
+        changed['version'] = [1, 2]
+        self.assertEqual(ep.advance([first], changed), [first, changed])
+        with self.assertRaises(ValueError):
+            ep.advance([changed], first)

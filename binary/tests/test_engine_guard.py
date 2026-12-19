@@ -28,6 +28,11 @@ class EngineGuardTests(unittest.TestCase):
     def doctor(self, *args, **kwargs):
         return self.command(self.root, self.root / 'doctor', *args, **kwargs)
 
+    def test_stale_evidence_blocks_doctor(self):
+        self.guard.with_name('evidence_progress.stale').touch()
+        self.doctor('progress', ok=False)
+        self.doctor(ok=False)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(dir=BINARY.parents[2], prefix='guard-test-')
         self.addCleanup(tmp.cleanup)
@@ -64,6 +69,10 @@ class EngineGuardTests(unittest.TestCase):
             self.record(dev, 'snapshot')
             for state in ('main', 'candidate'):
                 self.git(dev, 'update-ref', f'refs/backup/{name}-20261219/{state}-working-state', 'HEAD')
+        # The disposable checkout exercises branch policy without an owned corpus.
+        (binary / 'evidence_progress.py').write_text(
+            "import sys\nfrom pathlib import Path\n"
+            "sys.exit(sys.argv[1:] != ['check'] or Path(__file__).with_suffix('.stale').exists())\n")
         for path in (self.guard, self.launcher):
             shutil.copy2(BINARY / path.name, path)
         self.git(oracle / 'tools', 'add', 'binary')

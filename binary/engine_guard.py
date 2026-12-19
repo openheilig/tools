@@ -226,12 +226,19 @@ def main():
     sub.add_parser('install', help='activate hooks and local aliases without replacing unrelated files')
     sub.add_parser('startup', help='check live drift before a session; allow local work in progress')
     sub.add_parser('harness', help='offline harness preflight; report local work in progress')
+    sub.add_parser('progress', help='check evidence, relations and dashboard, including local edits')
     sub.add_parser('review', help='print proposed public patch and approval digest').add_argument('paths', nargs='+')
     export = sub.add_parser('export', help='write the approved patch to a new private directory; never push')
     export.add_argument('--approve', required=True)
     export.add_argument('paths', nargs='+')
     args = parser.parse_args()
     op = args.operation
+    if op in (None, 'startup', 'progress'):
+        result = subprocess.run([sys.executable, '-B', SCRIPT.with_name('evidence_progress.py'), 'check'],
+                                env=ENV, timeout=30)
+        require(not result.returncode, 'evidence check failed; inspect inputs, sync and regenerate progress')
+        if op == 'progress':
+            return
     targets = [args.repo] if args.repo else (['engine'] if op in ('review', 'export') else BRANCHES)
     for name in targets:
         select_repo(name)

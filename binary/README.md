@@ -151,6 +151,31 @@ private engine `docs/workflow.md`; never mechanically transplant addresses.
 there and 29 of 2413 are in `sacred_orig`. Verify original-build citations on
 `sacred_orig`; keep patched-build results labelled separately.
 
+## Evidence inventory maintenance
+
+From the integrated tools checkout, run `python3 -B binary/evidence_progress.py sync`
+then `python3 -B binary/progress_report.py`. Run `../../../../doctor progress`
+to check local work before committing. Normal doctor and startup also verify
+the inventories, links, history, database and chart snapshot IDs. The harness
+preflight remains independent. Repeat sync after rebuilding `native.sqlite`.
+
+The two versioned inputs are `research/engine/semantics.json` and
+`engine/docs/behaviours.json`. Increment the corresponding version when changing
+the cohort (including subsystem assignments); evidence changes alone make a new
+snapshot. Keep `research/coverage-history.json` in version control. Repeating an
+unchanged sync adds nothing.
+
+`python3 -B binary/evidence_progress.py gaps` lists missing links, known
+differences, functional behaviours without regression links and unresolved
+owners by linked behaviour count. Link count is potential impact, not proof
+of a blocker. Query `progress_owner` by build/address against `functions`
+with `variant='original'`; join `progress_link.behaviour` to
+`progress_behaviour.id`. JSON records retain source, implementation, test and
+result paths. `progress_file` fingerprints them. `progress_lead` is a textual
+finding candidate, never semantic credit. `progress_context` stores queue
+evidence and repeat scenarios separately from qualified observations.
+`progress_topic` indexes examples, not exhaustive counts.
+
 ## RE progress dashboard
 
 The sibling checkout's `research/progress.md` separates recovery, identity,

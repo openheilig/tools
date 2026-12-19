@@ -1,0 +1,389 @@
+"""Derived progress relations. No changes to native owners or qualification flags."""
+import argparse
+import csv
+from collections import Counter
+from datetime import date
+import hashlib
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+REF = ROOT.parents[1] / 'tmp/workflow-reference-20261016'
+DB = REF / 'native.sqlite'
+EFFECTIVE = REF / 'full-oracle-source-20261019T065524246Z/effective-source-final/effective.sqlite'
+HISTORY = ROOT / 'research/coverage-history.json'
+SYSTEMS = 'world movement combat characters arts items ai campaigns npcs mounts saves rendering audio ui'.split()
+KINDS = 'field constant format opcode state correspondence'.split()
+BUILD = 'linux1002'
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def encode(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+
+
+def digest(value):
+    return hashlib.sha256(encode(value).encode()).hexdigest()
+
+
+def coverage(rows):
+    result = dict(total=0, unknown=0, supported=[0]*6, reviewed=[0]*6)
+    for level, review, weight in rows:
+        result['total'] += weight
+        if level is None:
+            result['unknown'] += weight
+            continue
+        for threshold in range(level + 1):
+            result['supported'][threshold] += weight
+            if review == 'reviewed':
+                result['reviewed'][threshold] += weight
+    return result
+
+
+def percent(n, total):
+    if not total:
+        return '—'
+    if 0 < n * 1000 < total:
+        return '<0.1%'
+    return f'{100*n/total:.1f}%' if n not in (0, total) else ('100%' if n else '0%')
+
+
+def advance(history, current):
+    if history:
+        old = history[-1]
+        for a, b, x, y in zip(old['version'], current['version'], old['cohort'], current['cohort'], strict=True):
+            require(b >= a and (x == y or b > a), 'changed denominator: increment the corresponding inventory version')
+        if old['digest'] == current['digest']:
+            return history
+    return history + [current]
+
+
+def admit(row):
+    level = row['level']
+    key = row['id']
+    require(level is None or type(level) is int and 0 <= level <= 5, key)
+    require(row['mode'] in ('ordinary', 'fixture', 'isolated', 'unknown'), key)
+    require(type(row['difference']) is bool, key)
+    require(not row['parity'] or level == 5, key)
+    require(not row['implementation'] or row['implementation'].startswith('engine/') and row['implementation'].endswith('.gd'), f'{key}: implementation must be an engine source')
+    test = row['test']
+    require(not test or test == 'engine/tools/scenarios.json' or
+            test.startswith(('engine/checks/', 'engine/tools/')) and test.endswith('_check.gd'),
+            f'{key}: invalid regression path')
+    if level is None:
+        return
+    require(bool(level) == bool(row['implementation']), f'{key}: inconsistent implementation level')
+    require(level or row['evidence'], f'{key}: missing evidence for I0')
+    require(level < 2 or row['evidence'], f'{key}: missing result')
+    require(level < 3 or row['mode'] == 'ordinary', f'{key}: fixture cannot prove integration')
+    require(level < 4 or row['test'], f'{key}: missing regression')
+    if level == 5:
+        require(row['review'] == 'reviewed' and row['parity'] and not row['difference'], f'{key}: unqualified parity')
+        receipt = json.loads((ROOT / row['parity']).read_text())
+        require(receipt['qualified'] is True and receipt['behaviour'] == key and receipt['matched'] is True,
+                f'{key}: parity receipt mismatch')
+
+
+def inventory():
+    semantics = json.loads((ROOT / 'research/engine/semantics.json').read_text())
+    engine = json.loads((ROOT / 'engine/docs/behaviours.json').read_text())
+    versions = [semantics['version'], engine['version']]
+    require(all(type(v) is int and v > 0 for v in versions), 'invalid inventory version')
+    files = {}
+    for row in engine['records'] + semantics['records'] + semantics['topics']:
+        require(row['system'] in SYSTEMS and row['review'] in ('reviewed', 'inferred') and row['title'].strip() and row['spec'], str(row))
+        for field in ('spec', 'implementation', 'test', 'evidence', 'parity'):
+            name = row.get(field)
+            if name is None or name in files:
+                continue
+            path = (ROOT / name).resolve()
+            require(name.startswith(('engine/', 'research/')) and path.is_relative_to(ROOT / name.split('/')[0]) and path.is_file(), f'invalid evidence: {name}')
+            files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    behaviours = {row['id']: row for row in engine['records']}
+    specs = {int(row['address'], 16): row for row in semantics['records']}
+    topics = {row['id']: row for row in semantics['topics']}
+    require(len(behaviours) == len(engine['records']) and len(specs) == len(semantics['records']) and len(topics) == len(semantics['topics']), 'duplicate inventory identity')
+    require({r['system'] for r in behaviours.values()} == set(SYSTEMS), 'missing subsystem')
+    require({r['kind'] for r in topics.values()} == set(KINDS), 'missing semantic category')
+    for row in behaviours.values():
+        admit(row)
+    for addr, row in specs.items():
+        level = row['level']
+        require(row['scope'] in ('branch', 'function'), f'{addr:#x}: missing semantic scope')
+        require(type(level) is int and 1 <= level <= 5 and (level < 4 or row['evidence'] and row['evidence'] != row['spec']), f'{addr:#x}: missing independent evidence')
+        require(set(row['behaviours']) <= behaviours.keys() and len(set(row['behaviours'])) == len(row['behaviours']), f'{addr:#x}: invalid behaviour links')
+    return versions, behaviours, specs, topics, files
+
+
+def exclusion(name, size, role):
+    if role == 'native_external_symbol_interface' or name.startswith('.') and size == 6:
+        return 'imports/PLT'
+    if 'alias' in role:
+        return 'aliases'
+    if role.startswith('ELF_') or re.match(r'^(?:[cd]tor_\d+$|\.(?:init|term)_proc$|_Unwind_|__.*frame|__divdi3$|_ZSt)', name):
+        return 'runtime'
+    return None
+
+
+def owners(db, specs):
+    db.execute('ATTACH DATABASE ? AS recovered', (EFFECTIVE.as_uri() + '?mode=ro',))
+    sha, = db.execute('SELECT binary_sha256 FROM builds WHERE build=?', (BUILD,)).fetchone()
+    require(db.execute('SELECT binary_sha256 FROM recovered.builds WHERE build=?', (BUILD,)).fetchone() == (sha,), 'effective build mismatch')
+    require(sha == '55ede8a88103672d48ecc28c440f59c92ec4365a77b0399ca95a67bd8681c995', 'semantic registry requires its staged Linux build')
+    rows = db.execute('''SELECT f.address,f.name,json_extract(f.data,'$.size'),e.role
+        FROM functions f JOIN recovered.effective e USING(build,address)
+        WHERE f.build=? AND f.variant='original' ORDER BY address''', (BUILD,))
+    result = {}
+    end = 0
+    for addr, name, size, role in rows:
+        reason = exclusion(name, size, role)
+        require(size > 0 and (reason or addr >= end), f'overlapping owner {addr:#x}')
+        if not reason:
+            end = addr + size
+        spec = specs.get(addr)
+        require(not (reason and spec), f'excluded owner {addr:#x}')
+        # Names alone are leads. S0 records availability, not a negative assessment.
+        level = 0
+        if spec:
+            level = spec['level'] if spec['scope'] == 'function' else 1
+        result[addr] = (BUILD, addr, size, reason, spec['system'] if spec else 'unmapped',
+                        level, spec['review'] if spec else 'inferred',
+                        encode(spec) if spec else None)
+    require(len(result) == 16004 and specs.keys() <= result.keys(), f'incomplete Linux inventory or unknown owner: {specs.keys() - result.keys()}')
+    return sha, result
+
+
+def leads(native):
+    # Textual matches are leads, never extra S1 credit or proof of a call.
+    pattern = re.compile(r'\b(?:0x|sub_)(0?8[0-9a-f]{6})\b', re.I)
+    with (ROOT / 'research/log/autoresearch-results.tsv').open() as findings:
+        for number, line in enumerate(findings, 1):
+            for addr in sorted({int(m, 16) for m in pattern.findall(line)} & native.keys()):
+                yield addr, number, line.split('\t', 1)[0]
+
+
+TABLES = {
+    'progress_owner': 'build TEXT,address INTEGER PRIMARY KEY,bytes INTEGER,excluded TEXT,system TEXT,level INTEGER,review TEXT,spec TEXT',
+    'progress_behaviour': 'id TEXT PRIMARY KEY,system TEXT,level INTEGER,review TEXT,mode TEXT,record TEXT',
+    'progress_link': 'address INTEGER,behaviour TEXT,PRIMARY KEY(address,behaviour)',
+    'progress_topic': 'id TEXT PRIMARY KEY,kind TEXT,system TEXT,record TEXT',
+    'progress_lead': 'address INTEGER,line INTEGER,finding TEXT,PRIMARY KEY(address,line)',
+    'progress_file': 'path TEXT PRIMARY KEY,sha256 TEXT',
+    'progress_context': 'kind TEXT,id TEXT,status TEXT,evidence TEXT,PRIMARY KEY(kind,id)',
+    'progress_history': 'sequence INTEGER PRIMARY KEY,snapshot TEXT',
+}
+
+
+def collect(db):
+    versions, behaviours, specs, topics, files = inventory()
+    sha, native = owners(db, specs)
+    links = sorted((addr, key) for addr, spec in specs.items() for key in spec['behaviours'])
+    tables = dict(progress_owner=list(native.values()), progress_link=links,
+                  progress_behaviour=sorted((k, b['system'], b['level'], b['review'], b['mode'], encode(b)) for k, b in behaviours.items()),
+                  progress_topic=sorted((k, t['kind'], t['system'], encode(t)) for k, t in topics.items()),
+                  progress_file=sorted(files.items()), progress_lead=sorted(leads(native)))
+    groups = {}
+    for system in ['all', *SYSTEMS, 'unmapped']:
+        functions = [r for r in native.values() if not r[3] and system in ('all', r[4])]
+        units = [b for b in behaviours.values() if system in ('all', b['system'])]
+        groups[system] = dict(S=coverage((r[5], r[6], 1) for r in functions),
+                              bytes=coverage((r[5], r[6], r[2]) for r in functions),
+                              I=coverage((b['level'], b['review'], 1) for b in units))
+    queue = json.loads((ROOT / 'engine/docs/full-reimplementation-work-queue.json').read_text())
+    scenarios = json.loads((ROOT / 'engine/tools/scenarios.json').read_text())['scenarios']
+    require(len({u['id'] for u in queue['units']}) == len(queue['units']), 'duplicate queue unit')
+    require(len({s['name'] for s in scenarios}) == len(scenarios), 'duplicate scenario')
+    with (ROOT / 'engine/verify/ledger.tsv').open() as stream:
+        regressions = list(csv.DictReader(stream, delimiter=chr(9)))
+    if any(b['level'] == 5 for b in behaviours.values()):
+        gates = {u['id']: u['status'] for u in queue['units']}
+        require(gates['R0-current-qualified-reference'] == 'done', 'I5 requires an admitted retail reference')
+    tables['progress_context'] = sorted(
+        [('queue', u['id'], u['status'], encode(u['evidence'])) for u in queue['units']] +
+        [('scenario', s['name'], 'repeat only', encode(s)) for s in scenarios] +
+        [('regression', r['id'], r['status'], encode(r)) for r in regressions])
+    snapshot = dict(version=versions, date=str(date.today()), groups=groups,
+                    cohort=[digest([sha, [(a, r[2:5]) for a, r in native.items()], sorted(topics)]),
+                            digest(sorted((k, b['system'], b['title']) for k, b in behaviours.items()))],
+                    exclusions=Counter(r[3] for r in native.values() if r[3]),
+                    topics=Counter(t['kind'] for t in topics.values()), modes=Counter(b['mode'] for b in behaviours.values()),
+                    branches=Counter(f"S{s['level']}" for s in specs.values() if s['scope'] == 'branch'),
+                    leads=len(tables['progress_lead']), links=len(links), source=digest(tables),
+                    differences=sum(b['difference'] for b in behaviours.values()),
+                    contexts=Counter(r[0] for r in tables['progress_context']))
+    snapshot['digest'] = digest({k: v for k, v in snapshot.items() if k != 'date'})
+    return tables, snapshot
+
+
+def history():
+    entries = json.loads(HISTORY.read_text()) if HISTORY.exists() else []
+    require(isinstance(entries, list), 'expected a snapshot list')
+    for index, entry in enumerate(entries):
+        require(digest({k: v for k, v in entry.items() if k not in ('date', 'digest')}) == entry['digest'],
+                f'corrupt coverage snapshot {index + 1}')
+        if index:
+            require(entry['date'] >= entries[index - 1]['date'], 'out-of-order snapshots')
+            advance([entries[index - 1]], entry)
+    return entries
+
+
+def sync(write=False):
+    mode = 'rw' if write else 'ro'
+    with sqlite3.connect(DB.as_uri() + '?mode=' + mode, uri=True) as db:
+        db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
+        tables, current = collect(db)
+        previous = history()
+        if write and db.execute("SELECT 1 FROM sqlite_master WHERE name='progress_history'").fetchone():
+            retained = [row[0] for row in db.execute('SELECT snapshot FROM progress_history ORDER BY sequence')]
+            require(retained == [encode(s) for s in previous[:len(retained)]], 'history diverged; preserve and reconcile both copies')
+        entries = advance(previous, current)
+        require(write or entries == previous, 'stale evidence; run evidence_progress.py sync and regenerate the dashboard')
+        tables['progress_history'] = [(i, encode(s)) for i, s in enumerate(entries, 1)]
+        for name, schema in TABLES.items():
+            rows = tables[name]
+            if write:
+                db.execute(f'CREATE TABLE IF NOT EXISTS {name}({schema})')
+                if sorted(db.execute(f'SELECT * FROM {name}')) == rows:
+                    continue
+                db.execute(f'DELETE FROM {name}')
+                if rows:
+                    db.executemany(f'INSERT INTO {name} VALUES ({",".join("?" * len(rows[0]))})', rows)
+            require(sorted(db.execute(f'SELECT * FROM {name}')) == rows, f'stale relations: {name}')
+        if write and entries != previous:
+            tmp = HISTORY.with_suffix('.json.tmp')
+            tmp.write_text('[\n' + ',\n'.join(encode(s) for s in entries) + '\n]\n')
+            tmp.replace(HISTORY)
+    return entries
+
+
+def dashboard(entries):
+    if not entries:
+        return '## Evidence inventories\n\nNo versioned baseline available.'
+    current = entries[-1]
+    groups = current['groups']
+    versions = '/'.join(map(str, current['version']))
+    lines = ['## Evidence inventories', '',
+             f"S/I versions **{versions}** · snapshot `{current['digest'][:12]}` · {current['date']}", '',
+             'These are **documented lower bounds**, not estimates of game completion. '
+             'Supported counts include inferred assessments. Reviewed counts are separate. '
+             'A dash means no denominator. Unmapped owners stay in the global total.', '',
+             '[Semantic evidence](engine/semantics.json) · [Method](engine/progress-method.md) · '
+             '[Behaviour catalogue](../engine/docs/behaviours.json) · [History](coverage-history.json)', '',
+             '| Threshold | Supported / inventory | Reviewed | Native bytes / inventory | Reviewed bytes |',
+             '|---|---:|---:|---:|---:|']
+
+    def cell(data, level, review='supported'):
+        total = data['total']
+        if not total or total == data['unknown']:
+            return '—'
+        count = data[review][level]
+        return f'{count:,}/{total:,} ({percent(count, total)})'
+
+    for axis, labels in [('S', ['Recovered', 'Identified', 'Mapped', 'Understood', 'Verified', 'Specified']),
+                         ('I', ['Assessed', 'Partial', 'Functional', 'Integrated', 'Regression tested', 'Retail verified'])]:
+        for level, label in enumerate(labels):
+            data = groups['all'][axis]
+            cells = [f'{axis}{level}+ {label}', cell(data, level), cell(data, level, 'reviewed')]
+            size = groups['all']['bytes']
+            cells += [cell(size, level), cell(size, level, 'reviewed')] if axis == 'S' else ['—', '—']
+            lines.append('| ' + ' | '.join(cells) + ' |')
+
+    def describe(counts):
+        return ', '.join(f'{key}: {value:,}' for key, value in sorted(counts.items()))
+
+    lines += ['', f"**{groups['unmapped']['S']['total']:,} eligible owners have not been assessed beyond recovery.** "
+              'An S4 or S5 count of zero means no whole-function evidence at that level in this inventory, not zero research.',
+              '', 'Original Linux owners only. Other builds and supplements do not add gameplay units. '
+              'Excluded: ' + describe(current['exclusions']) + '.',
+              '', 'Indexed examples, not exhaustive totals: ' + describe(current['topics']) + '.',
+              '', 'Branch-only evidence (no whole-function credit above S1): ' + (describe(current['branches']) or 'none') + '.',
+              '', f"{current['links']} explicit function-to-behaviour links; {current['leads']} address mentions for review. "
+              'Evidence modes: ' + describe(current['modes']) + '.',
+              '', f"Documented differences: **{current['differences']}**. Context only (no automatic credit): " + describe(current['contexts']) + '.',
+              '', '### Subsystem coverage', '',
+              'S columns count assigned native owners, not every function a subsystem might need. '
+              'I columns count catalogued behaviours. Unknown I levels have no credit and are not proven missing.', '',
+              '| System | S3+ | S4+ | S5+ | I2+ | I3+ | I4+ | I5 | Unknown I |',
+              '|---|---:|---:|---:|---:|---:|---:|---:|---:|']
+    for system in SYSTEMS + ['unmapped']:
+        g = groups[system]
+        cells = [cell(g['S'], i) for i in (3, 4, 5)] + [cell(g['I'], i) for i in (2, 3, 4, 5)]
+        lines.append('| ' + ' | '.join([system, *cells, str(g['I']['unknown'])]) + ' |')
+    lines += ['', '### Inventory history', '',
+              'Compare within a version. A version change can add units without a regression. '
+              'Full cumulative counts, review status and byte weights for each subsystem are in the history file.', '',
+              '| Date | S/I versions | S3+ | S4+ | S5+ | I2+ | I3+ | I4+ | I5 |',
+              '|---|---|---:|---:|---:|---:|---:|---:|---:|']
+    for entry in entries[-12:]:
+        g = entry['groups']['all']
+        cells = [cell(g['S'], i) for i in (3, 4, 5)] + [cell(g['I'], i) for i in (2, 3, 4, 5)]
+        lines.append('| ' + ' | '.join([entry['date'], '/'.join(map(str, entry['version'])), *cells]) + ' |')
+    if len(entries) == 1:
+        lines += ['', 'First baseline. No trend yet.']
+    else:
+        last = entries[-2]
+        lines += ['', 'Changes since the previous snapshot (supported counts, not percentage points):', '',
+                  '| System | Eligible owners | S3+ | S4+ | S5+ | Behaviours | I2+ | I3+ | I4+ | I5 |',
+                  '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+        for system, group in sorted(groups.items()):
+            before = last['groups'][system]
+            changes = []
+            for axis, start in [('S', 3), ('I', 2)]:
+                changes.append(group[axis]['total'] - before[axis]['total'])
+                changes.extend(group[axis]['supported'][i] - before[axis]['supported'][i] for i in range(start, 6))
+            if system == 'all' or any(changes):
+                lines.append('| ' + system + ' | ' + ' | '.join(f'{v:+d}' for v in changes) + ' |')
+    return '\n'.join(lines)
+
+
+def check_dashboard(entries):
+    directory = HISTORY.parent
+    require(entries, 'missing coverage history')
+    require(dashboard(entries) in (directory / 'progress.md').read_text(), 'dashboard is stale')
+    require(entries[-1]['digest'][:12] in (directory / 'progress.svg').read_text(), 'SVG is stale')
+    require(entries[-1]['digest'].encode() in (directory / 'progress.png').read_bytes(), 'PNG is stale')
+
+
+def gaps():
+    with sqlite3.connect(DB.as_uri() + '?mode=ro', uri=True) as db:
+        rows = db.execute('''SELECT b.id,b.level,b.record,min(o.level) FROM progress_behaviour b
+            LEFT JOIN progress_link l ON l.behaviour=b.id LEFT JOIN progress_owner o USING(address)
+            GROUP BY b.id ORDER BY b.id''')
+        for key, level, raw, semantic in rows:
+            row = json.loads(raw)
+            if (semantic or 0) >= 3 and not row['implementation']:
+                print('understood without implementation:', key)
+            if row['implementation'] and (semantic or 0) < 3:
+                print('implementation with incomplete S3 links:', key)
+            if (level or 0) >= 2 and not row['test']:
+                print('functional without linked regression:', key)
+            if row['difference']:
+                print('observed difference:', key)
+        for address, count, ids in db.execute('''SELECT address,count(*),group_concat(behaviour)
+                FROM progress_link JOIN progress_owner USING(address)
+                WHERE level<3 GROUP BY address ORDER BY count(*) DESC,address'''):
+            print(f'unresolved dependency: {address:#x} ({count} linked behaviours: {ids})')
+        for address, in db.execute('SELECT address FROM progress_owner WHERE level>=3 AND address NOT IN (SELECT address FROM progress_link)'):
+            print(f'understood without linked behaviour: {address:#x}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('sync', 'check', 'gaps'))
+    try:
+        action = parser.parse_args().action
+        entries = sync(action == 'sync')
+        print('Evidence:', entries[-1]['digest'][:12], 'snapshots:', len(entries))
+        if action == 'check':
+            check_dashboard(entries)
+        if action == 'gaps':
+            gaps()
+    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
+        sys.exit(f'Progress refused: {error}')

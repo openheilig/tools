@@ -38,6 +38,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import evidence_progress as evidence
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 WORKSPACE = ROOT.parents[1] if ROOT.name == "m001-oracle" else ROOT / "donotpublish"
@@ -246,8 +248,11 @@ def progress(workspace=WORKSPACE, root=ROOT):
         gates = "  ·  ".join(f"{label}: {units[key]}" for label, key in (
             ("R0", "R0-current-qualified-reference"), ("C0–C1", "C0-C1-strict-parity"),
             ("Release", "W9-qualified-runtime-release")))
+    entries = evidence.history() if root == ROOT else []
+    if root == ROOT and evidence.DB.is_file():
+        entries = evidence.sync()
     return dict(total=total, nonempty=nonempty, warned=warned, executable=executable,
-                imports=imports, receipt=receipt.is_file(), workload=workload, gates=gates)
+                imports=imports, receipt=receipt.is_file(), workload=workload, gates=gates, entries=entries)
 
 
 def render_chart(out_png, out_svg, metrics):
@@ -288,16 +293,28 @@ def render_chart(out_png, out_svg, metrics):
         _row(ax, y, n, count, 100 * n / count)
     _labels(ax, [(y, f"{label}   {n:,} / {count:,}") for y, (label, n, count) in enumerate(reversed(rows))])
 
+    snapshot = metrics['entries'][-1] if metrics['entries'] else None
+    semantic_note = "No versioned semantic inventory available."
+    implementation_note = "Queue units, not game coverage:  " + metrics["workload"]
+    parity_note = metrics["gates"]
+    if snapshot:
+        groups = snapshot['groups']['all']
+        def counts(axis, start, end):
+            data = groups[axis]
+            return '   ·   '.join(f"{axis}{n}+: {data['supported'][n]:,}/{data['total']:,}" for n in range(start, end))
+        semantic_note = counts('S', 3, 6) + f"   ·   {groups['S']['supported'][1]:,} assessed; branch findings shown separately in the report"
+        implementation_note = counts('I', 2, 5) + "   ·   catalogued behaviours only"
+        parity_note = counts('I', 5, 6) + '   ·   ' + metrics['gates']
     sections = [
-        ("Semantic understanding", "Not measured globally",
-         "Every counted script record has an opcode interpretation. Native function semantics have no equivalent census.",
-         "The August naming study confirmed 0 recovered names by behaviour. That is not a count of verified mechanics."),
+        ("Semantic understanding", "Documented lower bounds",
+         "S3: algorithm understood. S4: independently verified. S5: specified for reimplementation.",
+         semantic_note),
         ("Implementation", "Playable early alpha",
          "Ordinary play: Ancaria Quest 44 and Underworld Quest 32. Prepared Dwarf fixture: Quest 37 reload.",
-         "Queue units, not game coverage:  " + metrics["workload"]),
+         implementation_note),
         ("Verified retail parity", "Not qualified",
          "Four matched opening pairs: HP, support and motion agreed in 4/4. Exact RGB frames agreed in 0/4.",
-         metrics["gates"]),
+         parity_note),
     ]
     for i, (label, status, detail, note) in enumerate(sections):
         y = .589 - .171 * i
@@ -308,7 +325,9 @@ def render_chart(out_png, out_svg, metrics):
         text(.045, y - .083, note, 9.5, MUTED)
     text(.045, .067, "Linux identities: 15 Aug 2026    /    Original export audit: 12 Oct    /    Recovery: 19 Oct    /    Route evidence: Dec 2026", 9, MUTED)
     out_png.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_png, facecolor="white")
+    fingerprint = snapshot['digest'] if snapshot else 'unavailable'
+    text(.045, .032, f"Inventory {fingerprint[:12]}    /    I2 functional    /    I3 integrated    /    I4 regression tested    /    I5 retail verified", 8, MUTED)
+    fig.savefig(out_png, facecolor="white", metadata={'Description': fingerprint})
     if out_svg:
         fig.savefig(out_svg, facecolor="white")
     plt.close(fig)
@@ -364,6 +383,8 @@ def render(live, drift, history, binary_path, metrics, chart):
         a("")
     n = metrics["total"]
     bodies = metrics["nonempty"]
+    a(evidence.dashboard(metrics["entries"]))
+    a("")
     a("## Source recovery · eight retained builds")
     a("")
     a("| Evidence | Result | Meaning |")

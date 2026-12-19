@@ -68,7 +68,7 @@ class EngineGuardTests(unittest.TestCase):
             shutil.copy2(BINARY / path.name, path)
         self.git(oracle / 'tools', 'add', 'binary')
         self.record(oracle / 'tools', 'private guard')
-        (self.root / 'tools/.git/info/exclude').write_text('/vendor\\n')
+        (self.root / 'tools/.git/info/exclude').write_text('/vendor')
         (self.private / 'analysis/tools').symlink_to('../../tools')
         (self.private / 'shim').symlink_to('../tools/shim')
         self.git(self.root, 'init', '-q', '-b', 'main', self.public)

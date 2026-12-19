@@ -40,6 +40,7 @@ def select_repo(name):
     SNAPSHOT = BACKUP + 'main-working-state'
     CANDIDATE = BACKUP + 'candidate-working-state'
     HOOKS = PUBLIC / '.git/hooks'
+
 # Git hooks inherit the caller's gitdir, private index and worktree. Never use
 # those to inspect another checkout or to decide which branch owns a commit.
 ENV = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') or k == 'GIT_CONFIG_NOSYSTEM'}
@@ -121,7 +122,7 @@ def hooks():
 
 
 def wiring(install=False):
-    require(HOOKS.is_dir() and not HOOKS.is_symlink(), 'missing or redirected engine hook directory')
+    require(HOOKS.is_dir() and not HOOKS.is_symlink(), 'missing or redirected hook directory')
     pending = []
     for name, body in hooks().items():
         path = HOOKS / name

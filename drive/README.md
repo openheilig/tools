@@ -27,6 +27,9 @@ or the canonical tools path. They run `doctor harness` offline, accept an
 explicit `SACRED_INSTALL`, and refuse a different `SACRED_PORT`. Use fresh
 capture labels. Missing or invalid comparison frames fail `session.sh`.
 The doctor checks checkout ownership, not authority to launch retail.
+The retail scripts also refuse a paused launch gate. `shot.sh` rejects the
+legacy fixed-output observer; see [private shim staging](../shim/README.md#building)
+and the [non-retail GLX control](../live/README.md).
 
 ```sh
 sh analysis/tools/drive/session.sh chapel "1000 key iso_right 1500" 0,2000,4000

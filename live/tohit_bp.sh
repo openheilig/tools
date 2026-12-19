@@ -18,6 +18,7 @@
 # bp-damage.gdb, which reads the four damage channels in sub_81FAC30.
 set -u
 . "$(dirname -- "$0")/../harness.sh" || exit 1
+require_native_release
 harness_scratch
 . "$TOOLS/drive/capture_output.sh" || exit 1
 OUT="$RUN"
@@ -32,8 +33,6 @@ PRELUDE="$PRELUDE${EXTRA:+;$EXTRA}"
 
 export LC_ALL=C
 export GTK_RC_FILES="$PWD/conf/gtkrc"
-export LD_LIBRARY_PATH="$PWD/shim"
-export LD_PRELOAD="xshim.so:libGL.so.1:autopilot.so"
 export SACRED_AUTO="$PRELUDE"
 mkdir -p "$HOME/.lgp/sacred"
 cp -f lgp-state/saveindex "$HOME/.lgp/sacred/.saveindex"
@@ -78,9 +77,11 @@ end
 EOF
 fi
 # Synchronous run: the breakpoint `commands` blocks resume it themselves.
-# `run &` plus `interrupt` is what tools/live/gdb_run.sh does and it no longer
-# works on this gdb ("Selected thread is running"), so do not copy it.
+# Stack sampling uses a separate synchronous, timed stop in sample_stacks.py.
 # The caller's `timeout` ends the session.
 printf 'run --withgl /usr/lib32 --nosound\nquit\n' >>"$RUN/tohit.gdb"
 
-exec gdb -batch -x "$RUN/tohit.gdb" ./sacred 2>&1
+exec gdb -nx -batch -ex 'set startup-with-shell off' \
+    -ex "set environment LD_LIBRARY_PATH=$PWD/shim" \
+    -ex 'set environment LD_PRELOAD=xshim.so:libGL.so.1:autopilot.so' \
+    -x "$RUN/tohit.gdb" ./sacred 2>&1

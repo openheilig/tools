@@ -1,6 +1,6 @@
 # live — the running process
 
-**Status:** Historical, build-specific diagnostics. `gdb_run.sh` has a known failure.
+**Status:** Build-specific diagnostics. Run `sh live/gdb_run.sh --self-test` from the private tools checkout for a live 32-bit GLX control without retail code or data.
 **Purpose:** Answer what static tools cannot: whether a mechanism is used, what the engine
 really reads, and what it does when a read comes up short.
 
@@ -14,7 +14,7 @@ through the owned OpenAL library, not through gameplay.
 | `p6_memscan.py` | Live memory scan and patch against the running retail process. |
 | `save_patch.py` | Patch the hero position in a save (`game01.pak`). |
 | `patch_1002.py` | Re-derive the install **compatibility** patches (GL capability scan, VRAM cache, launcher dialog) for LGP 1.0.02 by anchor search. |
-| `gdb_run.sh` | Run the game under gdb and sample its stacks. ⚠️ **Bit-rotted:** its `run &` + `interrupt` pattern fails on current gdb with *"Selected thread is running"*. Use a synchronous `run` with self-continuing breakpoint `commands`, as `tohit_bp.sh` does. |
+| `gdb_run.sh` | Synchronously resume the inferior and wait for an actual SIGSTOP before each backtrace. The self-test samples twice and checks the capture library's two-color framebuffer. This does not qualify retail. |
 | `tohit_bp.sh` | Breakpoint retail's attack/defence getters and the hit-percentage curve, and print their arguments while the autopilot drives the game. `BPS=<file>` swaps in a different breakpoint block, reusing only the launch environment. |
 | `bp-damage.gdb` | A `BPS=` block: every input and output of the four damage channels in `sub_81FAC30`. |
 | `shortread_watch.sh` | Report every short read out of the engine's save/world stream. |

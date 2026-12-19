@@ -20,6 +20,15 @@ harness_scratch() {
     printf 'Harness output: %s\n' "$RUN" >&2
 }
 
+require_native_release() {
+    # A local permission check is not a launch card. Never consume a paused run.
+    jq -e '.workflow_control | .native_launches_paused == false and .source_blocker_closed == true and .release != null' \
+        "$ROOT/plans/milestone-0.0.1-audit/release-todos.json" >/dev/null || {
+        echo 'Native launch paused: require reviewed blocker closure and qualified launch release.' >&2
+        exit 1
+    }
+}
+
 stop_owned() {
     # Never signal by process name. util-linux pins the follow-up signal to a pidfd.
     if kill -0 "$1" 2>/dev/null; then

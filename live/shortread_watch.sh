@@ -36,6 +36,7 @@
 
 set -u
 . "$(dirname -- "$0")/../harness.sh" || exit 1
+require_native_release
 harness_scratch
 . "$TOOLS/drive/capture_output.sh" || exit 1
 OUT="$RUN"

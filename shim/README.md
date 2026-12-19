@@ -24,13 +24,15 @@ guarded in-process jumps, never patches an original file or SDK implementation.
 ## Building
 
 ```sh
-sh shim/build.sh          # autopilot, xshim, filetrace, localetrace -> install/shim/
+shim_dir=$(sh shim/build.sh)
 ```
 
-Run from the tools checkout. [build.sh](build.sh) expects `install/shim/`
-**under that checkout** to exist and overwrites its four outputs. It does
-not consult `SACRED_INSTALL`, create the directory or build `sacredtrace.c`
-or `native_route.c`. The install and launcher are not supplied.
+Run from the integrated tools checkout. [build.sh](build.sh) creates a fresh
+private directory for autopilot, xshim, filetrace and localetrace and prints
+its path. It never replaces installed libraries. The old installed observer
+does not honor `SACRED_SHOT_DIR`. For a separately qualified run, bind
+`OPENHEILIG_CAPTURE_SHIM` to the reviewed absolute `autopilot.so` path.
+A staged build or the GLX self-test is not a retail launch authorization.
 
 The native-route path builds only the two observation libraries into a caller's
 private directory, without overwriting the install's allocator/runtime stack:

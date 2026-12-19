@@ -17,6 +17,17 @@ LABEL=$1
 SCRIPT=$2
 SHOTS=$3
 DUR=${4:-25}
+observer=${OPENHEILIG_CAPTURE_SHIM:-"$INSTALL/shim/autopilot.so"}
+case "$observer" in
+    /*[[:space:]:]*) echo 'Invalid preload path' >&2; exit 1 ;;
+    /*) ;;
+    *) echo 'Capture requires an absolute preload path' >&2; exit 1 ;;
+esac
+if ! /usr/bin/grep -aq 'SACRED_SHOT_DIR' "$observer"; then
+    echo 'Capture refused: use a reviewed OPENHEILIG_CAPTURE_SHIM with private SACRED_SHOT_DIR support.' >&2
+    exit 1
+fi
+require_native_release
 new_capture "shot-$LABEL" "$SHOTS"
 private_home
 
@@ -26,7 +37,7 @@ private_home
 # mutes every future launch (this cost a whole misdiagnosis, see REPORT 2.15).
 # Set SHOT_NOSOUND=1 only if you accept re-poisoning the config.
 SND=${SHOT_NOSOUND:+--nosound}
-SACRED_SHOT_DIR="$OUT" SACRED_PRELOAD=autopilot.so SACRED_AUTO="$SCRIPT" SACRED_SHOT="$SHOTS" \
+SACRED_SHOT_DIR="$OUT" SACRED_PRELOAD="$observer" SACRED_AUTO="$SCRIPT" SACRED_SHOT="$SHOTS" \
     "$INSTALL/play.sh" $SND >"$OUT/stdout.txt" 2>&1 &
 pid=$!
 sleep "$DUR"

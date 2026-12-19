@@ -19,6 +19,7 @@ LABEL=$1
 SCRIPT=$2
 DUR=${3:-40}
 
+require_native_release
 new_capture "probe-$LABEL" 0
 private_home
 SACRED_PRELOAD=autopilot.so SACRED_AUTO="$SCRIPT" \

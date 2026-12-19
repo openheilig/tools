@@ -1,48 +1,49 @@
 #!/bin/sh
-# Run the game under gdb and sample its stacks.
-#
-# Needed because yama ptrace_scope=1 on this box: only an ancestor may ptrace,
-# so `gdb -p <pid>` on a running game is refused.  gdb has to launch it.
-# Replicates play.sh's environment (it `exec`s, so we can't just wrap it).
-#
-#   sh analysis/tools/live/gdb_run.sh "<SACRED_AUTO>" <sample-after-sec> [nsamples]
-#
-# ponytail: no symbols in the binary -- the useful output is the raw
-# `0x08xxxxxx in ?? ()` addresses, which objdump then resolves.
-
-set -u
-. "$(dirname -- "$0")/../harness.sh" || exit 1
+# gdb_run.sh [SACRED_AUTO [seconds-before-first-sample [count]]] | --self-test
+set -eu
+. "$(dirname -- "$0")/../harness.sh"
 harness_scratch
-. "$TOOLS/drive/capture_output.sh" || exit 1
-OUT="$RUN"
-private_home
-cd "$INSTALL" || exit 1
+export LC_ALL=C DEBUGINFOD_URLS='' SAMPLE_AFTER=${2:-50} SAMPLE_COUNT=${3:-4}
+if [ "${1:-}" = --self-test ]; then
+    # The real capture library reads a live GLX back buffer. No retail inputs.
+    export SAMPLE_AFTER=2 SAMPLE_COUNT=2 SACRED_SHOT=0 SACRED_SHOT_DIR="$RUN"
+    shim_dir=$(sh "$TOOLS/shim/build.sh")
+    gcc -m32 -g -o "$RUN/graphics-probe" "$TOOLS/drive/tests/graphics_probe.c" -lGL -lX11 -ldl
+    set -- xvfb-run -a -s '-screen 0 1024x768x24' gdb -nx -batch \
+        -ex "set environment LD_PRELOAD=$shim_dir/autopilot.so" -x "$RUN/sample.gdb" --args "$RUN/graphics-probe"
+else
+    require_native_release
+    . "$TOOLS/drive/capture_output.sh"
+    OUT=$RUN
+    private_home
+    cd "$INSTALL"
+    cp lgp-state/saveindex "$HOME/.lgp/sacred/.saveindex"
+    export GTK_RC_FILES="$PWD/conf/gtkrc" SACRED_AUTO=${1:-}
+    set -- gdb -nx -batch -ex "set environment LD_LIBRARY_PATH=$PWD/shim" \
+        -ex 'set environment LD_PRELOAD=xshim.so:libGL.so.1:autopilot.so' \
+        -ex 'handle SIGSEGV nostop noprint pass' -x "$RUN/sample.gdb" --args ./sacred --withgl /usr/lib32 --nosound
+fi
 
-SCRIPT=${1:-}
-AFTER=${2:-50}
-N=${3:-4}
-
-export LC_ALL=C
-export GTK_RC_FILES="$PWD/conf/gtkrc"
-export LD_LIBRARY_PATH="$PWD/shim"
-export LD_PRELOAD="xshim.so:libGL.so.1:autopilot.so"
-export SACRED_AUTO="$SCRIPT"
-mkdir -p "$HOME/.lgp/sacred"
-cp -f lgp-state/saveindex "$HOME/.lgp/sacred/.saveindex"
-
-cat >"$RUN/gdbcmds" <<EOF
+# GDB options must precede --args. Run both targets with the same sampler.
+cat >"$RUN/sample.gdb" <<EOF
 set pagination off
 set confirm off
-handle SIGSEGV nostop noprint pass
-run --withgl /usr/lib32 --nosound &
-shell sleep $AFTER
+set startup-with-shell off
+handle SIGSTOP stop print nopass
+starti
+source $TOOLS/live/sample_stacks.py
+kill
+quit
 EOF
-i=0
-while [ "$i" -lt "$N" ]; do
-    printf 'interrupt\nshell sleep 1\necho \\n===== SAMPLE %s =====\\n\nthread apply all bt 15\ncontinue &\nshell sleep 6\n' "$i" >>"$RUN/gdbcmds"
-    i=$((i + 1))
-done
-echo 'kill' >>"$RUN/gdbcmds"
-echo 'quit' >>"$RUN/gdbcmds"
-
-gdb -batch -x "$RUN/gdbcmds" ./sacred 2>&1
+if ! timeout -k 3 600 "$@" >"$RUN/stacks.log" 2>&1; then
+    cat "$RUN/stacks.log" >&2
+    exit 1
+fi
+cat "$RUN/stacks.log"
+[ "$(grep -c '^===== SAMPLE ' "$RUN/stacks.log")" = "$SAMPLE_COUNT" ]
+if [ -f "$RUN/graphics-probe" ]; then
+    magick "$RUN/sacred-0.ppm" "$RUN/capture.png"
+    pixels=$(magick identify -format '%wx%h %[pixel:p{512,100}] %[pixel:p{512,700}]' "$RUN/capture.png")
+    [ "$pixels" = '1024x768 srgb(255,0,0) srgb(0,0,255)' ] || { echo "Bad capture: $pixels" >&2; exit 1; }
+    echo "PASS: $pixels"
+fi

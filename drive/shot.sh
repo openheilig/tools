@@ -11,12 +11,7 @@
 # ponytail: one run per invocation -- the game grabs the display.
 
 set -u
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# A bare checkout resolves ROOT to the wrong place -- these scripts expect to
-# sit at <workspace>/analysis/tools/<group>/. SACRED_INSTALL and SACRED_PORT
-# are the way out when they do not.
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
 . "$(dirname "$0")/capture_output.sh"
 LABEL=$1
 SCRIPT=$2
@@ -35,7 +30,7 @@ SACRED_SHOT_DIR="$OUT" SACRED_PRELOAD=autopilot.so SACRED_AUTO="$SCRIPT" SACRED_
     "$INSTALL/play.sh" $SND >"$OUT/stdout.txt" 2>&1 &
 pid=$!
 sleep "$DUR"
-kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+stop_owned "$pid"
 
 for f in "$OUT"/sacred-*.ppm; do
     [ -e "$f" ] || continue

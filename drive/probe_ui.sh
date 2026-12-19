@@ -13,12 +13,7 @@
 # display and two copies would fight over it.
 
 set -u
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# A bare checkout resolves ROOT to the wrong place -- these scripts expect to
-# sit at <workspace>/analysis/tools/<group>/. SACRED_INSTALL and SACRED_PORT
-# are the way out when they do not.
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
 . "$(dirname "$0")/capture_output.sh"
 LABEL=$1
 SCRIPT=$2
@@ -45,10 +40,7 @@ lines=$prev
 # `grep -c ... || echo 0` yields "0\n0" on no-match -- see AGENTS.md
 failed=$(/usr/bin/grep -c 'CalcResults () type=0 FAILED' "$LOG" 2>/dev/null); [ -n "$failed" ] || failed=0
 
-kill "$pid" 2>/dev/null
-sleep 2
-kill -9 "$pid" 2>/dev/null
-wait "$pid" 2>/dev/null
+stop_owned "$pid"
 
 # 222 = idle-at-menu baseline; anything more means the UI reacted
 verdict=idle

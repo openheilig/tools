@@ -41,9 +41,11 @@ that only prints a measurement does not provide a pass/fail gate.
 
 ## Running them
 
-These examples assume the historical workspace layout, not a standalone
-tools checkout. `grn_parity.sh` expects `godot-port/` and `analysis/tools/`
-under the same workspace root. Review the [capture side effects](../drive/)
+Use the private workspace or the integrated tools checkout. `harness.sh`
+resolves the physical tools path and checks all three repositories offline.
+Replays and sweeps use a fresh directory under private `tmp/`. The scene
+gate requires readable 1024×768 frames and complete metrics; a failed world
+comparison cannot update any baseline. Review the [capture side effects](../drive/)
 before running any harness that launches retail.
 
 ```sh

@@ -34,12 +34,11 @@
 
 set -u
 
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-PORT="$ROOT/godot-port"
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
+harness_scratch
 
-GD_OUT=/tmp/grn_parity_gd.txt
-PY_OUT=/tmp/grn_parity_py.txt
+GD_OUT=$RUN/grn_parity_gd.txt
+PY_OUT=$RUN/grn_parity_py.txt
 
 OVERALL_FAIL=0
 
@@ -72,7 +71,7 @@ timeout 900 godot --headless --path "$PORT" --script res://parity/grnwalk.gd -- 
 GD_RC=$?
 
 echo "grn_parity: sweeping Python walker (grn_tagwalk.py --corpus)..."
-SACRED_INSTALL="$INSTALL" python3 "$ROOT/analysis/tools/formats/grn_tagwalk.py" --corpus >"$PY_OUT" 2>&1
+SACRED_INSTALL="$INSTALL" python3 "$TOOLS/formats/grn_tagwalk.py" --corpus >"$PY_OUT" 2>&1
 PY_RC=$?
 
 if [ "$GD_RC" -ne 0 ]; then

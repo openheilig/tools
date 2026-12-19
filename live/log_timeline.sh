@@ -10,18 +10,15 @@
 #   sh analysis/tools/live/log_timeline.sh [seconds] [play.sh flags...]
 
 set -u
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# A bare checkout resolves ROOT to the wrong place -- these scripts expect to
-# sit at <workspace>/analysis/tools/<group>/. SACRED_INSTALL and SACRED_PORT
-# are the way out when they do not.
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
-LOG="$HOME/.lgp/sacred/debug.log"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
+harness_scratch
+. "$TOOLS/drive/capture_output.sh" || exit 1
+OUT="$RUN"
+private_home
 DUR=${1:-150}
 [ $# -gt 0 ] && shift
 
-rm -f "$LOG"
-"$INSTALL/play.sh" "$@" >/tmp/log_timeline.out 2>&1 &
+"$INSTALL/play.sh" "$@" >"$RUN/log_timeline.out" 2>&1 &
 pid=$!
 
 printf '%5s %7s %8s %6s\n' t lines failed menu
@@ -46,8 +43,5 @@ while [ "$t" -lt "$DUR" ]; do
     sleep 2
 done
 
-kill "$pid" 2>/dev/null
-sleep 2
-kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null
-wait "$pid" 2>/dev/null
+stop_owned "$pid"
 echo "final: lines=$(wc -l <"$LOG" 2>/dev/null) failed=$(grep -c 'CalcResults () type=0 FAILED' "$LOG" 2>/dev/null)"

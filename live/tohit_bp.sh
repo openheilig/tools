@@ -17,13 +17,15 @@
 # the same launch environment serves the other combat sites. See
 # bp-damage.gdb, which reads the four damage channels in sub_81FAC30.
 set -u
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-INSTALL="$ROOT/install"
-cd "$INSTALL"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
+harness_scratch
+. "$TOOLS/drive/capture_output.sh" || exit 1
+OUT="$RUN"
+private_home
+cd "$INSTALL" || exit 1
 
-AFTER=${1:-70}
 ROUTE=${ROUTE:-new}
-PRELUDE=$(sh "$ROOT/analysis/tools/drive/menu.sh" "$ROUTE")
+PRELUDE=$(sh "$TOOLS/drive/menu.sh" "$ROUTE")
 # EXTRA is appended to the menu prelude; times are absolute ms and the world
 # is ready at the offset menu.sh --ready reports (34000).
 PRELUDE="$PRELUDE${EXTRA:+;$EXTRA}"
@@ -35,12 +37,11 @@ export LD_PRELOAD="xshim.so:libGL.so.1:autopilot.so"
 export SACRED_AUTO="$PRELUDE"
 mkdir -p "$HOME/.lgp/sacred"
 cp -f lgp-state/saveindex "$HOME/.lgp/sacred/.saveindex"
-rm -f "$HOME/.lgp/sacred/debug.log"
 
 if [ -n "${BPS:-}" ]; then
-  cp "$BPS" /tmp/tohit.gdb
+  cp "$BPS" "$RUN/tohit.gdb"
 else
-cat >/tmp/tohit.gdb <<'EOF'
+cat >"$RUN/tohit.gdb" <<'EOF'
 set pagination off
 set confirm off
 set height 0
@@ -80,6 +81,6 @@ fi
 # `run &` plus `interrupt` is what tools/live/gdb_run.sh does and it no longer
 # works on this gdb ("Selected thread is running"), so do not copy it.
 # The caller's `timeout` ends the session.
-printf 'run --withgl /usr/lib32 --nosound\nquit\n' >>/tmp/tohit.gdb
+printf 'run --withgl /usr/lib32 --nosound\nquit\n' >>"$RUN/tohit.gdb"
 
-exec gdb -batch -x /tmp/tohit.gdb ./sacred 2>&1
+exec gdb -batch -x "$RUN/tohit.gdb" ./sacred 2>&1

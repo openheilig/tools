@@ -12,8 +12,8 @@
 # between engines (the noise floor is per bucket -- row 1104's 1.31pp retail
 # run-to-run spread concentrates on the figure boxes).
 set -u
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-DELTA="$ROOT/analysis/tools/parity/png_delta.py"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
+DELTA="$TOOLS/parity/png_delta.py"
 DIR="${1:?usage: bucket_deltas.sh <session-dir>}"
 
 R="$DIR/retail-4000.png"
@@ -23,9 +23,11 @@ for f in "$R" "$P"; do
 done
 
 bucket() {
-	printf '%-8s %8s %8s\n' "$1" \
-		"$(python3 "$DELTA" "$P" "$R" --crop="$2" 2>/dev/null)" \
-		"$(python3 "$DELTA" "$P" "$R" --crop="$2" --mae 2>/dev/null | awk '{print $NF}')"
+	metrics=$(python3 "$DELTA" "$P" "$R" --crop="$2" --mae) || exit 1
+	read -r pct mae <<-EOF
+	$metrics
+	EOF
+	printf '%-8s %8s %8s\n' "$1" "$pct" "$mae"
 }
 printf '%-8s %8s %8s\n' bucket pct mae
 bucket world   0,0,1024,600

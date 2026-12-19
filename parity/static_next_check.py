@@ -39,8 +39,8 @@ import struct
 import sys
 import zlib
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT = os.path.join(ROOT, 'donotpublish/install/world/static.pak')
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+DEFAULT = os.path.join(os.environ.get('SACRED_INSTALL') or os.path.abspath(os.path.join(ROOT, '../../install')), 'world/static.pak')
 NEXT = 0x1f
 REC = 64
 KEY_REC, CELL, CELLS = 768, 32, 4096

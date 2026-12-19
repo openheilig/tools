@@ -43,7 +43,7 @@
 # png_delta.py dies on a size mismatch and this script propagates that.
 set -u
 
-TOOLS=$(cd -P "$(dirname "$0")/.." && pwd) || exit 1
+. "$(dirname -- "$0")/../harness.sh" || exit 1
 DELTA="$TOOLS/parity/png_delta.py"
 BASE="$(dirname "$0")/start-scene-baseline.tsv"
 TOL=0.10                     # pp of regression tolerated before FAIL
@@ -61,7 +61,7 @@ crop_of() {
 
 DIR="${1:-}"
 if [ -z "$DIR" ]; then
-	label=${GATE_LABEL:-startgate}
+	label=${GATE_LABEL:-startgate-$(date +%s)-$$}
 	echo "# driving a fresh pair (menu route: new)"
 	DRIVE_RETAIL_PRELUDE="$(sh "$TOOLS/drive/menu.sh" new)" \
 	DRIVE_RETAIL_OFFSET=$(sh "$TOOLS/drive/menu.sh" new --ready) \
@@ -73,18 +73,26 @@ R="$DIR/retail-4000.png"
 P="$DIR/port-4000.png"
 for f in "$R" "$P"; do
 	[ -f "$f" ] || { echo "start_scene_gate: missing $f" >&2; exit 1; }
+	[ "$(magick identify -format '%wx%h' "$f")" = 1024x768 ] || {
+		echo "start_scene_gate: expected a readable 1024x768 frame: $f" >&2; exit 1;
+	}
 done
 
 fail=0
 printf '%-8s %8s %8s   %8s %8s   %s\n' band pct mae "base_pct" "base_mae" verdict
 improved=""
 for band in world taskbar full; do
+	crop=$(crop_of "$band") || exit 1
+	metrics=$(python3 "$DELTA" "$R" "$P" ${crop:+"$crop"} --mae) || exit 1
 	read -r pct mae <<-EOF
-	$(python3 "$DELTA" "$R" "$P" $(crop_of "$band") --mae)
+	$metrics
 	EOF
-	bp=$(awk -v b="$band" '$1==b{print $2}' "$BASE")
-	bm=$(awk -v b="$band" '$1==b{print $3}' "$BASE")
-	[ -n "$bp" ] || { echo "start_scene_gate: no baseline row for $band" >&2; exit 1; }
+	values=$(awk -v b="$band" '$1==b {n++; print $2,$3} END {exit n!=1}' "$BASE") || exit 1
+	read -r bp bm <<-EOF
+	$values
+	EOF
+	printf '%s\n' "$pct" "$mae" "$bp" "$bm" | awk '!/^[0-9]+([.][0-9]+)?$/ || $1 > (NR%2 ? 100 : 255) {exit 1}' ||
+		{ echo "Invalid $band measurement or baseline" >&2; exit 1; }
 
 	if [ "$band" = "$GATES" ]; then
 		v=$(awk -v p="$pct" -v b="$bp" -v t="$TOL" \
@@ -98,13 +106,13 @@ for band in world taskbar full; do
 	printf '%-8s %8s %8s   %8s %8s   %s\n' "$band" "$pct" "$mae" "$bp" "$bm" "$v"
 done
 
-if [ -n "$improved" ]; then
-	today=$(date +%F)
-	for u in $improved; do
-		b=${u%%:*}; rest=${u#*:}; p=${rest%%:*}; m=${rest#*:}
-		awk -v b="$b" -v p="$p" -v m="$m" -v d="$today" -F'\t' -v OFS='\t' \
-			'$1==b{$2=p; $3=m; $4=d} {print}' "$BASE" > "$BASE.new" && mv "$BASE.new" "$BASE"
-	done
+if [ "$fail" -eq 0 ] && [ -n "$improved" ]; then
+	tmp=$(mktemp "$BASE.XXXXXXXX") || exit 1
+	trap 'rm -f -- "$tmp"' EXIT
+	awk -v updates="$improved" -v d="$(date +%F)" -F'\t' -v OFS='\t' '
+		BEGIN {n=split(updates, rows, " "); for(i=1;i<=n;i++){split(rows[i],v,":"); p[v[1]]=v[2]; m[v[1]]=v[3]}}
+		$1 in p {$2=p[$1]; $3=m[$1]; $4=d} {print}' "$BASE" > "$tmp" &&
+		chmod --reference="$BASE" "$tmp" && mv -- "$tmp" "$BASE" || exit 1
 	echo "# baseline updated for:$improved"
 fi
 

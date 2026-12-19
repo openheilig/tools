@@ -20,12 +20,7 @@
 # surfaced. Vulkan works fine under Xvfb; there is no reason to force GL.
 
 set -u
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# A bare checkout resolves ROOT to the wrong place -- these scripts expect to
-# sit at <workspace>/analysis/tools/<group>/. SACRED_INSTALL and SACRED_PORT
-# are the way out when they do not.
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
 . "$(dirname "$0")/capture_output.sh"
 SCREEN=${LOOK_SCREEN:-1600x1000x24}
 MODE=${1:-port}
@@ -45,8 +40,11 @@ shot_port() {
     # finish) and exits, so this is a picture of a finished view, not of
     # whatever one frame of loading happened to produce.
     xvfb-run -a -s "-screen 0 $SCREEN" \
-        godot --path "$PORT" -- --shot="$png" "$@" 2>&1 |
-        /usr/bin/grep -vE '^$|^Godot Engine|WARNING|^ +at: '
+        godot --path "$PORT" -- --install="$INSTALL" --shot="$png" "$@" >"$OUT/port.log" 2>&1 ||
+        die "look.sh: Godot failed; see $OUT/port.log"
+    if /usr/bin/grep -E '^(SCRIPT |USER )?ERROR:' "$OUT/port.log" >&2; then
+        die "look.sh: Godot diagnostics; see $OUT/port.log"
+    fi
     [ -f "$png" ] || die "look.sh: no PNG written -- see the output above"
     printf '%s\n' "$png"
 }

@@ -11,13 +11,12 @@
 # `0x08xxxxxx in ?? ()` addresses, which objdump then resolves.
 
 set -u
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# A bare checkout resolves ROOT to the wrong place -- these scripts expect to
-# sit at <workspace>/analysis/tools/<group>/. SACRED_INSTALL and SACRED_PORT
-# are the way out when they do not.
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
-cd "$INSTALL"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
+harness_scratch
+. "$TOOLS/drive/capture_output.sh" || exit 1
+OUT="$RUN"
+private_home
+cd "$INSTALL" || exit 1
 
 SCRIPT=${1:-}
 AFTER=${2:-50}
@@ -30,9 +29,8 @@ export LD_PRELOAD="xshim.so:libGL.so.1:autopilot.so"
 export SACRED_AUTO="$SCRIPT"
 mkdir -p "$HOME/.lgp/sacred"
 cp -f lgp-state/saveindex "$HOME/.lgp/sacred/.saveindex"
-rm -f "$HOME/.lgp/sacred/debug.log"
 
-cat >/tmp/gdbcmds <<EOF
+cat >"$RUN/gdbcmds" <<EOF
 set pagination off
 set confirm off
 handle SIGSEGV nostop noprint pass
@@ -41,10 +39,10 @@ shell sleep $AFTER
 EOF
 i=0
 while [ "$i" -lt "$N" ]; do
-    printf 'interrupt\nshell sleep 1\necho \\n===== SAMPLE %s =====\\n\nthread apply all bt 15\ncontinue &\nshell sleep 6\n' "$i" >>/tmp/gdbcmds
+    printf 'interrupt\nshell sleep 1\necho \\n===== SAMPLE %s =====\\n\nthread apply all bt 15\ncontinue &\nshell sleep 6\n' "$i" >>"$RUN/gdbcmds"
     i=$((i + 1))
 done
-echo 'kill' >>/tmp/gdbcmds
-echo 'quit' >>/tmp/gdbcmds
+echo 'kill' >>"$RUN/gdbcmds"
+echo 'quit' >>"$RUN/gdbcmds"
 
-gdb -batch -x /tmp/gdbcmds ./sacred 2>&1
+gdb -batch -x "$RUN/gdbcmds" ./sacred 2>&1

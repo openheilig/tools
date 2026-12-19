@@ -44,9 +44,7 @@
 # question is "what is the port drawing".
 
 set -u
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
 
 W=1024
 H=768
@@ -82,10 +80,17 @@ retail="$workflow/shot-$LABEL"
 # those are the lines that say so.
 printf 'port: driving\n' >&2
 xvfb-run -a -s "-screen 0 ${W}x${H}x24" \
-	godot --resolution "${W}x${H}" --path "$PORT" -- \
+	godot --resolution "${W}x${H}" --path "$PORT" -- --install="$INSTALL" \
 	--drive="$SCRIPT" --shots="$SHOTS" --drive-out="$OUT" "$@" \
 	>"$OUT/port.log" 2>&1
 port_rc=$?
+[ "$port_rc" -eq 0 ] || die "Port exited $port_rc; see $OUT/port.log"
+if "$GREP" -qE '^(SCRIPT |USER )?ERROR:' "$OUT/port.log"; then
+	die "Port reported errors; see $OUT/port.log"
+fi
+for ms in $(printf '%s' "$SHOTS" | tr ',' ' '); do
+	[ -s "$OUT/port-$ms.png" ] || die "Missing port frame $ms"
+done
 
 # ---- retail ----------------------------------------------------------------
 # Same script, timestamps shifted past the menu. shot.sh owns the retail
@@ -146,6 +151,7 @@ fi
 # dims: "WxH", or "missing". Printed rather than assumed -- a pair that is not
 # 1024x768 on both sides is refused below instead of being compared.
 dims() { [ -f "$1" ] && magick identify -format '%wx%h' "$1" 2>/dev/null || printf 'missing'; }
+complete=$retail_ok
 
 {
 	printf '# drive session: %s\n\n' "$LABEL"
@@ -169,6 +175,7 @@ dims() { [ -f "$1" ] && magick identify -format '%wx%h' "$1" 2>/dev/null || prin
 		elif [ "$rd" != "${W}x${H}" ] && [ "$rd" != missing ]; then
 			delta="retail is $rd, not ${W}x${H} -- NOT COMPARED"
 		fi
+		case "$delta" in -|refused|*'NOT COMPARED'*) complete=0 ;; esac
 		printf '| %s | %s | %s | %s |\n' "$ms" \
 			"$([ -f "$p" ] && echo "$p" || echo 'missing')" \
 			"$([ -f "$r" ] && echo "$r" || echo 'missing')" "$delta"
@@ -205,3 +212,4 @@ dims() { [ -f "$1" ] && magick identify -format '%wx%h' "$1" 2>/dev/null || prin
 
 cat "$OUT/report.md"
 printf '\n-> %s/report.md\n' "$OUT"
+[ "$complete" -eq 1 ] || die "Incomplete comparison; see $OUT/report.md"

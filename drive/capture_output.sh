@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced by the legacy drive scripts. No implicit reuse of a previous witness.
 new_capture() {
     umask 077
@@ -10,13 +11,14 @@ new_capture() {
     [ "$(df -Pk "$workflow" | awk 'END{print $4}')" -ge 5242880 ] || { echo 'Need 1 GiB capture space plus 4 GiB reserve' >&2; exit 1; }
     OUT="$workflow/$1"
     mkdir -m 700 -- "$OUT" || { echo "Refusing to reuse $OUT" >&2; exit 1; }
+    export TMPDIR="$OUT" XDG_DATA_HOME="$OUT/data" XDG_CONFIG_HOME="$OUT/config" XDG_CACHE_HOME="$OUT/cache"
     printf 'Private output: %s\n' "$OUT" >&2
 }
 
 private_home() {
     profile=${SACRED_PROFILE_SOURCE:-"$HOME/.lgp/sacred"}
     HOME="$OUT/home"
-    mkdir -p -m 700 -- "$HOME/.lgp/sacred" || exit 1
+    mkdir -p -- "$HOME/.lgp/sacred" || exit 1
     if [ -e "$profile" ] || [ -L "$profile" ]; then
         [ "$(realpath -e -- "$profile")" = "$profile" ] && [ -d "$profile" ] &&
             [ -z "$(find "$profile" -xdev ! -type d ! -type f -print -quit)" ] || exit 1
@@ -27,5 +29,5 @@ private_home() {
         done
     fi
     export HOME SACRED_ORACLE_HOME="$HOME"
-    LOG="$HOME/.lgp/sacred/debug.log"
+    export LOG="$HOME/.lgp/sacred/debug.log"
 }

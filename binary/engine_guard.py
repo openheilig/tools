@@ -225,6 +225,7 @@ def main():
     sub = parser.add_subparsers(dest='operation')
     sub.add_parser('install', help='activate hooks and local aliases without replacing unrelated files')
     sub.add_parser('startup', help='check live drift before a session; allow local work in progress')
+    sub.add_parser('harness', help='offline harness preflight; report local work in progress')
     sub.add_parser('review', help='print proposed public patch and approval digest').add_argument('paths', nargs='+')
     export = sub.add_parser('export', help='write the approved patch to a new private directory; never push')
     export.add_argument('--approve', required=True)
@@ -249,7 +250,7 @@ def run(args):
     dirty = git(ENGINE, 'status', '--porcelain=v1', '-z', '-uall').split(b'\0')[:-1]
     if dirty:
         print(f'Integration work in progress: {dirty[:5]!r}', file=sys.stderr)
-        require(op == 'startup', 'integration checkout is not clean; preserve and review local edits')
+        require(op in ('startup', 'harness'), 'integration checkout is not clean; preserve and review local edits')
     wiring(op == 'install')
     if args.remote or op in ('startup', 'export'):
         check_remote(base, op == 'startup')

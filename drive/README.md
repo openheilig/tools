@@ -22,10 +22,11 @@ input contract; do not pass it a port action name.
 | `native_bootstrap.py` | Offline bootstrap trace and byte validation; does not launch a target. |
 | `native_provider_metadata.py`, `native_writer_watch.py` | Stopped-child metadata reader and GDB writer observer, not standalone launchers. |
 
-The examples immediately below assume the old `analysis/tools/` layout.
-`session.sh` and `look.sh` call through it even with path overrides.
-`shot.sh` deletes shared `/tmp/sacred-*` images and uses `pkill -x sacred`.
-Do not use these scripts as a health check or alongside another session.
+The shell harnesses resolve the integrated engine from either `analysis/tools/`
+or the canonical tools path. They run `doctor harness` offline, accept an
+explicit `SACRED_INSTALL`, and refuse a different `SACRED_PORT`. Use fresh
+capture labels. Missing or invalid comparison frames fail `session.sh`.
+The doctor checks checkout ownership, not authority to launch retail.
 
 ```sh
 sh analysis/tools/drive/session.sh chapel "1000 key iso_right 1500" 0,2000,4000

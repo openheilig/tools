@@ -4,8 +4,8 @@
 **Purpose:** Answer what static tools cannot: whether a mechanism is used, what the engine
 really reads, and what it does when a read comes up short.
 
-Some scripts launch or inspect a live process and reuse fixed files under
-`/tmp`. `save_patch.py` and `patch_1002.py` work on files, not a running
+The shell harnesses use fresh private scratch and profile copies. They still
+require separate native authorization. `save_patch.py` and `patch_1002.py` work on files, not a running
 game. Use separate private output copies. `altest.c` tests the audio device
 through the owned OpenAL library, not through gameplay.
 

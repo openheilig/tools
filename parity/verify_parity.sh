@@ -24,25 +24,24 @@
 # than quietly comparing the intersection.
 set -u
 
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
-PY_OUT=/tmp/verify_parity_py.txt
-GD_OUT=/tmp/verify_parity_gd.txt
+. "$(dirname -- "$0")/../harness.sh" || exit 1
+harness_scratch
+PY_OUT=$RUN/verify_parity_py.txt
+GD_OUT=$RUN/verify_parity_gd.txt
 FAIL=0
 
 [ -d "$INSTALL" ] || { echo "verify_parity: no install at $INSTALL (set SACRED_INSTALL)"; exit 1; }
 [ -d "$PORT" ] || { echo "verify_parity: no engine at $PORT (set SACRED_PORT)"; exit 1; }
 
 echo "verify_parity: running the Python reference..."
-SACRED_INSTALL="$INSTALL" timeout 600 python3 "$(dirname "$0")/verify_ref.py" >"$PY_OUT" 2>/tmp/verify_parity_py.err
+SACRED_INSTALL="$INSTALL" timeout 600 python3 "$(dirname "$0")/verify_ref.py" >"$PY_OUT" 2>"$RUN/verify_parity_py.err"
 PY_RC=$?
 echo "verify_parity: running the GDScript reader..."
 # stdout only: Godot writes engine ERRORs to stderr, and verify.gd emits five
 # of them for md5-of-empty on the deliberately empty samples. Merging them into
 # the compared stream would make every run a mismatch.
-timeout 600 godot --headless --path "$PORT" --script res://parity/verify.gd \
-	>"$GD_OUT" 2>/tmp/verify_parity_gd.err
+timeout 600 godot --headless --path "$PORT" --script res://parity/verify.gd -- --install="$INSTALL" \
+	>"$GD_OUT" 2>"$RUN/verify_parity_gd.err"
 GD_RC=$?
 
 [ "$PY_RC" -eq 0 ] || { echo "verify_parity: FAIL python exited $PY_RC -- see $PY_OUT"; FAIL=1; }
@@ -56,12 +55,12 @@ norm() {
 		| /usr/bin/sed 's/	[0-9][0-9]* us$//' \
 		| /usr/bin/grep -v '^$'
 }
-norm "$PY_OUT" >/tmp/verify_parity_py.norm
-norm "$GD_OUT" >/tmp/verify_parity_gd.norm
+norm "$PY_OUT" >"$RUN/verify_parity_py.norm"
+norm "$GD_OUT" >"$RUN/verify_parity_gd.norm"
 
 # A fact line present on one side only must fail, not be skipped.
-PY_KEYS=$(/usr/bin/awk '{print $1}' /tmp/verify_parity_py.norm | /usr/bin/sort -u | /usr/bin/tr '\n' ' ')
-GD_KEYS=$(/usr/bin/awk '{print $1}' /tmp/verify_parity_gd.norm | /usr/bin/sort -u | /usr/bin/tr '\n' ' ')
+PY_KEYS=$(/usr/bin/awk '{print $1}' "$RUN/verify_parity_py.norm" | /usr/bin/sort -u | /usr/bin/tr '\n' ' ')
+GD_KEYS=$(/usr/bin/awk '{print $1}' "$RUN/verify_parity_gd.norm" | /usr/bin/sort -u | /usr/bin/tr '\n' ' ')
 if [ "$PY_KEYS" != "$GD_KEYS" ]; then
 	echo "verify_parity: MISMATCH fact kinds differ"
 	echo "  python: $PY_KEYS"
@@ -75,25 +74,25 @@ fi
 # that carry regions are the whole informative content of this fact kind, so
 # the gate fails if that number ever drops -- a sample list quietly degrading
 # to all-empty would otherwise still report PASS.
-INFORMATIVE=$(/usr/bin/awk '$1=="walkable" && $0 !~ /regions=0\t/ {n++} END{print n+0}' /tmp/verify_parity_py.norm)
+INFORMATIVE=$(/usr/bin/awk '$1=="walkable" && $0 !~ /regions=0\t/ {n++} END{print n+0}' "$RUN/verify_parity_py.norm")
 if [ "$INFORMATIVE" -lt 3 ]; then
 	echo "verify_parity: FAIL only $INFORMATIVE walkable sample(s) carry any region -- the rest compare md5-of-nothing"
 	FAIL=1
 fi
 
-PY_N=$(/usr/bin/awk 'END{print NR}' /tmp/verify_parity_py.norm)
-GD_N=$(/usr/bin/awk 'END{print NR}' /tmp/verify_parity_gd.norm)
+PY_N=$(/usr/bin/awk 'END{print NR}' "$RUN/verify_parity_py.norm")
+GD_N=$(/usr/bin/awk 'END{print NR}' "$RUN/verify_parity_gd.norm")
 # A gate that would pass on two empty files is not a gate.
 if [ "$PY_N" -lt 20 ]; then
 	echo "verify_parity: FAIL only $PY_N fact lines -- too few to mean anything"
 	FAIL=1
 fi
 
-if /usr/bin/diff -q /tmp/verify_parity_py.norm /tmp/verify_parity_gd.norm >/dev/null; then
+if /usr/bin/diff -q "$RUN/verify_parity_py.norm" "$RUN/verify_parity_gd.norm" >/dev/null; then
 	echo "verify_parity: $PY_N fact lines identical on both sides"
 else
 	echo "verify_parity: MISMATCH -- differing lines follow (< python, > godot)"
-	/usr/bin/diff /tmp/verify_parity_py.norm /tmp/verify_parity_gd.norm | /usr/bin/head -40
+	/usr/bin/diff "$RUN/verify_parity_py.norm" "$RUN/verify_parity_gd.norm" | /usr/bin/head -40
 	FAIL=1
 fi
 

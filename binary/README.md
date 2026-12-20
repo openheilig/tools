@@ -163,8 +163,10 @@ fails on errors. No NAS or model is required.
 The project launcher and MCP use the local Godot-enabled fork. Source counts
 include tracked and non-ignored untracked files. GDScript, scene, resource
 and shader files are expected alongside Python, shell, GLSL, C, headers
-and Java. The separate `research_query` tool searches Markdown, TSV, JSON,
-native citations and linked symbols. Use `research_coverage` for details.
+and Java. The engine includes Kotlin in `android/build/src`. Use `research_query`
+for all three repositories' documents, evidence rows, SQL declarations, include
+entries, Godot UID owners and selected metadata. Configuration values and image
+payloads are not indexed. Use `research_coverage` for classification and drift.
 
 ## Private retention reporting
 

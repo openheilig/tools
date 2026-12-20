@@ -229,11 +229,14 @@ def research_report():
         fresh = report['freshness']
         docs = fresh['research']
         counts = report['coverage']['documents']
-        current = (not any(docs[k] for k in ('added', 'removed', 'changed'))
+        inventory = report['coverage']['inventory']
+        current = (not any(fresh[group][k] for group in ('research', 'supplement')
+                           for k in ('added', 'removed', 'changed'))
                    and fresh['sqlite_input'] == 'current'
                    and all(v == 'current' for v in fresh['wiring_inputs'].values()))
         print(f"Graft research: {'fresh' if current else 'stale'}; "
               f"{docs['current']} current documents ({counts}); SQLite: {fresh['sqlite_input']}")
+        print(f"Graft inventory: {inventory['classified']} classified; {inventory['categories']}")
         return current
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f'Graft research: unavailable ({error})')
@@ -252,7 +255,7 @@ def graft_report(name):
         files = {os.fsdecode(p) for p in paths.split(b'\0') if p and not p.startswith(b'graft/')}
         uncovered = Counter(Path(p).suffix or 'other' for p in files - indexed.keys())
         # Only require the source formats covered by this workspace's structural build.
-        formats = {'.py', '.sh', '.glsl', '.c', '.h', '.java', '.gd', '.gdshader', '.gdshaderinc', '.tscn', '.tres', '.godot'}
+        formats = {'.py', '.sh', '.glsl', '.c', '.h', '.java', '.kt', '.gd', '.gdshader', '.gdshaderinc', '.tscn', '.tres', '.godot'}
         expected = {p for p in files if Path(p).suffix.lower() in formats}
         stale = expected - indexed.keys()
         for path, digest in indexed.items():
@@ -265,7 +268,7 @@ def graft_report(name):
         return False
     coverage = ', '.join(f'{ext}={count}' for ext, count in sorted(uncovered.items()))
     state = f'stale ({len(stale)}): {sorted(stale)[0]}' if stale else 'fresh'
-    print(f'Graft {name}: {state}; indexed {len(indexed)}/{len(files)}; outside graph: {coverage or "none"}')
+    print(f'Graft {name}: {state}; code graph {len(indexed)}/{len(files)}; other formats: {coverage or "none"}')
     return not stale
 
 

@@ -207,10 +207,11 @@ class EngineGuardTests(unittest.TestCase):
             for p in files]}))
         (repo / 'note.md').write_text('not code')
         self.assertIn(b'.md=1', self.doctor('--repo', 'tools', 'graft'))
-        script = repo / 'counter.gd'
-        script.write_text('func advance(): pass\n')
-        self.assertIn(b'counter.gd', self.doctor('--repo', 'tools', 'graft', ok=False))
-        script.unlink()
+        for name in ('counter.gd', 'Counter.kt'):
+            script = repo / name
+            script.write_text('class Counter {}\n')
+            self.assertIn(name.encode(), self.doctor('--repo', 'tools', 'graft', ok=False))
+            script.unlink()
         source = repo / 'binary/example.py'
         source.write_text('modified')
         self.assertIn(b'stale', self.doctor('--repo', 'tools', 'graft', ok=False))

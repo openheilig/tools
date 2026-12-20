@@ -91,6 +91,23 @@ class ExplorerTests(unittest.TestCase):
         self.assertNotIn('Piraten!', explorer.label(self.db, 'quest', 32, 999))
         self.assertNotIn('<script>', self.page('/names?q=%3Cscript%3E'))
 
+    def test_technical_labels_are_searchable_without_promoting_them(self):
+        self.assertIn('Busch 1', self.page('/items?q=8192'))
+        self.assertIn('Inactive: TYPE_WEAPON_163', self.page('/items?q=2163'))
+        self.assertIn('Sprite: MIX2101.444', self.page('/items?q=18362'))
+        self.assertEqual(explorer.item_name(self.db, 29185), '29185')
+        self.assertEqual(explorer.script_label(self.db, 'procedure', 20, 0), 'No procedure · 0')
+        self.assertIn('q=599', self.page('/items?q=TYPE_NATURE_WOLF_VAMP2'))
+        self.assertIn('WOLF.GRN', self.page('/items?q=599'))
+        self.assertIn('Feac&#x27;s Torso', self.page('/items?q=4053'))
+        self.assertIn('QIS_OnEnter15001', self.page('/quests?tree=20&q=15001'))
+        self.assertIn('Region 1 · spawn slot 1', self.page('/procedure?tree=2&vector=6143'))
+        self.assertIn('pos_auftrag9011', self.page('/names?kind=position_match&q=377944'))
+        self.assertIn('Zwergenruinen', self.page('/names?kind=portal_source&q=21386'))
+        self.assertIn('cas__animation_affector__vf00', self.page('/functions?q=animation_affector'))
+        for kind, scope, key in [('quest', 20, 15001), ('procedure', 2, 6143), ('location', 30, 21386)]:
+            self.assertEqual(explorer.label(self.db, kind, key, scope), str(key))
+
     def test_quest_chain_and_other_links(self):
         self.assertIn('vector=824', self.page('/quests?tree=20&q=32'))
         self.assertIn('vector=678', self.page('/procedure?tree=20&vector=824'))

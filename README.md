@@ -72,6 +72,13 @@ language. A location can be a destination identifier rather than a town
 name. Unknown entries keep their IDs. Procedure vectors are local to a
 tree, and a branch finding does not describe the entire function.
 
+Technical labels are searchable, not translations. For example, item 599
+has the type key `TYPE_NATURE_WOLF_VAMP2` and model `WOLF.GRN`. An untitled
+quest can show its entry hook. A placeholder procedure shows its region
+and spawn slot. In **Names**, `portal_source` identifies the calling script;
+`position_match` is a unique same-tree XY match, not a layer or place name.
+A `vtable_slot` identifies a structural position, not a verified purpose.
+
 Open **Heroes** to follow a campaign tree or animation body. Select a
 quest, item or motion to see its map. Each branch opens a related record
 or filtered list. The center jumps to the tables, which retain every link

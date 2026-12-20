@@ -115,6 +115,34 @@ LABELS = {
                    WHERE grade='S1b' AND best_name NOT LIKE 'sub_%'""",
     'purpose': """SELECT 'linux1002',address,scope || ': ' || json_extract(record,'$.title')
                   FROM native.progress_claim""",
+    # Keep evidence for otherwise anonymous records separate from display names.
+    'internal': """SELECT '',type,internal_name FROM catalogue.item
+                   WHERE category<>0 AND lower(trim(internal_name)) NOT IN ('dummy','dummy.grn')""",
+    'type_key': """SELECT '',i.type,CASE WHEN i.category=0 THEN 'Inactive: ' ELSE '' END || n.symbol
+                   FROM catalogue.item i JOIN catalogue.name_entry n USING(type)
+                   WHERE n.symbol GLOB 'TYPE_*' AND (i.category<>0 OR
+                       i.type IN (SELECT type FROM catalogue.equipment_descriptor))""",
+    'sprite_ref': """SELECT '',type,min(name) FROM catalogue.object_sprite
+                     WHERE internal_name='DUMMY' GROUP BY type HAVING count(DISTINCT name)=1""",
+    'quest_hook': """SELECT tree,quest_id,procedure_name FROM catalogue.quest_hook
+                     WHERE trim(title)='' AND role='OnEnter' AND vector>0
+                       AND procedure_name='QIS_OnEnter'||quest_id""",
+    'spawn_slot': """SELECT d.tree,d.vector,'Region '||d.region||' · spawn slot '||d.ordinal
+                     FROM catalogue.dynamic_vector d JOIN catalogue.procedure p USING(tree,vector)
+                     WHERE d.pool='spawn' AND d.vector>0 AND p.name LIKE 'ToDo:%'""",
+    'portal_source': """SELECT stream,offset,min(procedure_name) FROM catalogue.portals
+                        WHERE label IS NULL GROUP BY stream,offset
+                        HAVING count(DISTINCT procedure_name)=1""",
+    # A same-tree XY match is a lead, not a destination name or a layer match.
+    'position_match': """SELECT d.stream,d.offset,min(p.label) FROM catalogue.destination d
+                         JOIN catalogue.binding b ON b.stream=d.stream
+                         JOIN catalogue.binding c ON c.tree=b.tree
+                         JOIN catalogue.position p ON p.stream=c.stream AND p.x=d.x AND p.y=d.y
+                         WHERE d.label IS NULL GROUP BY d.stream,d.offset
+                         HAVING count(DISTINCT p.label)=1""",
+    'vtable_slot': """SELECT build,address,best_name FROM native.functions
+                      WHERE variant='original' AND
+                      (best_name GLOB '*::vf[0-9]*' OR best_name GLOB '*__vf[0-9]*')""",
 }
 
 
@@ -156,7 +184,7 @@ def export(native, catalogue, output):
             db.execute('CREATE INDEX calls ON procedure_edge(tree,caller)')
             db.execute('CREATE INDEX vectors ON procedure(tree,vector)')
             add_labels(db)
-            db.execute('PRAGMA user_version=2')
+            db.execute('PRAGMA user_version=3')
         output.hardlink_to(candidate)
 
 

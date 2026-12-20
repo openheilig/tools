@@ -305,13 +305,13 @@ def leads(native):
                 yield addr, number, line.split('\t', 1)[0]
 
 
-def rechecks(root, queue):
+def rechecks(root, queue, kind='armalion-recheck'):
     """Keep new observations distinct from missing originals and semantic grades."""
     evidence = [item for unit in queue['units'] for item in unit['evidence']]
     originals = {item['file'] for item in evidence}
     rows = []
     for item in evidence:
-        if item.get('class') != 'armalion-recheck':
+        if item.get('class') != kind:
             continue
         path = root / item['file']
         require(path.resolve() == path and path.is_relative_to(root / 'evidence/runs')
@@ -329,6 +329,14 @@ def rechecks(root, queue):
     return sorted(rows)
 
 
+def recheck_counts(first, followup):
+    verdicts = {row[0]: row[1] for row in first}
+    for original, verdict, *_ in followup:
+        require(verdicts.get(original) == 'partial', 'follow-up requires a prior partial claim')
+        verdicts[original] = verdict
+    return Counter(verdicts.values())
+
+
 TABLES = {
     **research_corpus.SCHEMA,
     'progress_identity': 'build TEXT,address INTEGER,grade TEXT,best_name TEXT,routes TEXT,correspondence TEXT,PRIMARY KEY(build,address)',
@@ -343,6 +351,7 @@ TABLES = {
     'progress_graft': 'repository TEXT PRIMARY KEY,current INTEGER,total INTEGER,measured TEXT',
     'progress_graft_source': 'dimension TEXT,label TEXT,mentions INTEGER,measured TEXT,PRIMARY KEY(dimension,label)',
     'progress_armalion_recheck': 'original TEXT PRIMARY KEY,verdict TEXT,receipt TEXT,sha256 TEXT,record TEXT',
+    'progress_armalion_followup': 'original TEXT PRIMARY KEY,verdict TEXT,receipt TEXT,sha256 TEXT,record TEXT',
     'progress_history': 'sequence INTEGER PRIMARY KEY,snapshot TEXT',
 }
 
@@ -401,6 +410,9 @@ def collect(db, graft):
         [('scenario', s['name'], 'repeat only', encode(s)) for s in scenarios] +
         [('regression', r['id'], r['status'], encode(r)) for r in regressions])
     tables['progress_armalion_recheck'] = rechecks(ROOT.parents[1], queue)
+    followup = rechecks(ROOT.parents[1], queue, 'armalion-followup')
+    tables['progress_armalion_followup'] = followup
+    verdicts = recheck_counts(tables['progress_armalion_recheck'], followup)
     tables['progress_graft'] = []
     tables['progress_graft_source'] = source_rows(graft)
     if graft:
@@ -416,8 +428,10 @@ def collect(db, graft):
                     leads=len(tables['progress_lead']), links=len(links), source=digest(tables),
                     differences=sum(b['difference'] for b in behaviours.values()),
                     contexts=Counter(r[0] for r in tables['progress_context']))
-    if tables['progress_armalion_recheck']:
-        snapshot['armalion_recheck'] = Counter(row[1] for row in tables['progress_armalion_recheck'])
+    if verdicts:
+        snapshot['armalion_recheck'] = verdicts
+    if followup:
+        snapshot['armalion_followup'] = Counter(row[1] for row in followup)
     if graft:
         snapshot['graft'] = graft
     snapshot['digest'] = digest({k: v for k, v in snapshot.items() if k != 'date'})
@@ -596,6 +610,10 @@ def dashboard(entries):
                   f"{checks.get('reproduced', 0)} reproduced, {checks.get('partial', 0)} partially supported, "
                   f"{checks.get('open', 0)} open. These are new observations, not restored originals, "
                   "semantic credit or retail parity. The original path gaps remain visible.", '']
+        if again := current.get('armalion_followup'):
+            lines += [f"Second pass on {sum(again.values())} partial claims: "
+                      f"{again.get('reproduced', 0)} reproduced, {again.get('partial', 0)} partial, "
+                      f"{again.get('open', 0)} open. These results are included above, not added to the total.", '']
     lines += ['', '### Inventory history', '',
               'Compare within a version. A version change can add units without a regression. '
               'Full cumulative counts, review status and byte weights for each subsystem are in the history file.', '',
@@ -671,6 +689,8 @@ if __name__ == '__main__':
             check_dashboard(entries)
             if checks := entries[-1].get('armalion_recheck'):
                 print('Armalion rechecks (new evidence only):', checks)
+            if again := entries[-1].get('armalion_followup'):
+                print('Armalion second pass (included above):', again)
         if action == 'gaps':
             gaps()
         if action == 'corpus':

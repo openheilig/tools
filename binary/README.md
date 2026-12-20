@@ -254,6 +254,12 @@ is a lookup candidate, not evidence that the build or behavior matches.
 Only the aggregate counts enter the dashboard. Keep private receipts and
 their scripts with the corresponding run.
 
+`armalion-followup` receipts address only previously partial claims.
+`progress_armalion_followup` stores the second measurement separately.
+Doctor checks both generations. The dashboard uses the latest result per
+original path, not the sum of the two passes. Corrected call sites and
+replacement examples do not establish the original runtime observation.
+
 The first build inventories current files. It may show stale native bindings
 until sync refreshes the derived `progress_*` tables in `native.sqlite`.
 `--graft` records dated file counts in `progress_graft` and source mention

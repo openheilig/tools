@@ -85,6 +85,14 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ep.rechecks(root, queue)
 
+    def test_followup_replaces_only_a_partial_verdict_in_totals(self):
+        first = [('tmp/a', 'partial'), ('tmp/b', 'open'), ('tmp/c', 'reproduced')]
+        updated = ep.recheck_counts(first, [('tmp/a', 'reproduced')])
+        self.assertEqual(updated, {'reproduced': 2, 'open': 1})
+        for path in ('tmp/b', 'tmp/c', 'tmp/unknown'):
+            with self.assertRaises(ValueError):
+                ep.recheck_counts(first, [(path, 'reproduced')])
+
     def test_queue_counts_do_not_inflate_status_totals(self):
         graft = dict(date='2026-12-20', source={'historical': 2}, source_categories={'document': 2},
                      queue=dict(paths=1, review=0, projections=2))

@@ -56,22 +56,27 @@ def connect(uri):
 
 
 STYLE = """
-@media(min-width:721px){
-.graph section:first-child{border-right:1px solid #44616c}
-.graph section:last-child{border-left:1px solid #44616c}
-.graph b:before,.graph b:after{content:"→";position:absolute;color:#86dcd7;top:15%;font:24px monospace}
-.graph b{position:relative;padding:0 16px}
-.graph b:before{left:-15px}.graph b:after{right:-15px}
-}
-.graph small{overflow-wrap:anywhere}
+.graph{position:relative;display:grid;grid-template-columns:29% 42% 29%;align-items:center;margin:16px 0 24px;padding:0 2%;background:radial-gradient(ellipse at center,#203547,#121c26 75%);border:1px solid #334956;border-radius:10px}
+.graph svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke-width:1.6}
+.graph path{vector-effect:non-scaling-stroke;stroke:#488988}
+.graph path.right{stroke:#ad8955}
+.graph a{display:block;position:relative;background:#172832;padding:9px 14px;border:1px solid #488988;border-radius:6px;overflow-wrap:anywhere}
+.graph .right a{border-color:#ad8955;color:#f1ce92}
+.graph a:hover,.graph a:focus-visible{background:#294758;border-color:currentColor;text-decoration:none}
+.graph small{display:block;font:12px system-ui;letter-spacing:.06em;margin-bottom:3px}
+.graph .hub{grid-column:2;justify-self:center;text-align:center;border-radius:50%;width:156px;max-width:95%;aspect-ratio:1;display:grid;align-content:center;color:#f1ce92;border:1px solid #c39961;box-shadow:0 0 0 6px #15212b,0 0 0 7px #836e4b;background:#10171e;padding:5px}
+.graph .hub strong{font:18px Georgia,serif}.hub small:last-child{margin:8px 0 0;color:#86dcd7}
+.graph .branch{min-width:0;font:16px ui-monospace,monospace}
+.graph .branch a:before{content:"";position:absolute;top:calc(50% - 4px);right:-5px;width:8px;height:8px;border-radius:50%;background:currentColor}
+.graph .right a:before{left:-5px}
+#records{scroll-margin:12px}.maphead{display:flex;align-items:baseline;justify-content:space-between}
 *{box-sizing:border-box}body{margin:0;background:#10171e;color:#edf1ef;font:16px/1.5 system-ui,sans-serif}
 main,header{max-width:1120px;margin:auto;padding:0 4%}header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-top:22px;border-bottom:1px solid #394652}
 header b{font: bold 20px Georgia,serif;color:#f1ce92;letter-spacing:.025em}nav,form,.pager{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}nav a{padding:14px 0;color:#c4cfd5}nav [aria-current]{color:#f1ce92;box-shadow:inset 0 -2px}
 main{padding-bottom:60px}h1,h2{font:normal clamp(30px,4vw,48px)/1.12 Georgia,serif;margin:30px 0 12px;overflow-wrap:anywhere}h2{font-size:25px}p,small{color:#b4c3cd}p{max-width:78ch;margin:8px 0 18px}a{color:#86dcd7;text-decoration:none}a:hover{text-decoration:underline}:focus-visible{outline:3px solid #f3bf6b;outline-offset:2px}
 .stats,.pair{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:24px}.stats div{border-top:1px solid #52616a;padding-top:10px}.stats strong{font:36px Georgia;color:#f1ce92;display:block}.pair{grid-template-columns:1fr 1fr}.pair section{min-width:0}meter{width:100%;height:14px;accent-color:#86dcd7}meter::-webkit-meter-optimum-value{background:#75cac5}
 .scroll{overflow:auto}table{width:100%;text-align:left;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{padding:10px 12px;border-bottom:1px solid #2c3944}th{font-size:13px;color:#bdcbd5;background:#1a2530}tr:hover{background:#19232c}td a,code{font:15px ui-monospace,monospace}form,.pager{margin:20px 0}input,select,button{background:#192632;border:1px solid #4f6576;color:inherit;padding:10px;font:inherit;border-radius:4px;max-width:100%}input{flex:1;min-width:140px}button{background:#f1ce92;color:#182128;font-weight:600;cursor:pointer}
-.graph{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;text-align:center;background:#15202a;padding:20px 8px;gap:14px}.graph a{display:block;padding:7px;position:relative;border:1px solid #44616c;margin:8px auto;max-width:185px;background:#10171e}.graph b{color:#f1ce92}.graph summary{cursor:pointer}.graph small{display:block}.graph code{display:block}details{margin-top:12px}summary{cursor:pointer;color:#86dcd7}
-@media(max-width:720px){.pair{grid-template-columns:1fr;gap:0}.stats{gap:8px}.stats strong{font-size:24px}nav{gap:12px;font-size:14px}.graph{grid-template-columns:1fr}.graph b{padding:10px;border-block:1px solid #546775}input{flex-basis:100%}td,th{padding:9px 7px}}
+@media(max-width:720px){.pair{grid-template-columns:1fr;gap:0}.stats{gap:8px}.stats strong{font-size:24px}nav{gap:12px;font-size:14px}.graph{display:flex;flex-direction:column;padding:14px;gap:12px}.graph svg{display:none}.graph .branch{width:95%;border-left:1px solid #488988;padding-left:14px}.graph .branch a:before{left:-5px}.graph .hub{margin-bottom:6px;width:100%;aspect-ratio:auto;border-radius:6px}.graph .right{border-color:#ad8955}input{flex-basis:100%}td,th{padding:9px 7px}}
 """
 
 
@@ -176,6 +181,75 @@ def number(value):
     return n
 
 
+def relation_map(kind, key, left, right):
+    """Keep the original catalogue's SVG wiring separate from keyboard-accessible links."""
+    height = max(3, min(6, max(len(left), len(right))))
+    paths, branches = [], []
+    for side, nodes in enumerate((left, right)):
+        visible = nodes[:6]
+        for i, (caption, anchor) in enumerate(visible):
+            row = round((i + 0.5) * height / len(visible) - 0.5)
+            y = (row + 0.5) * 100 / height
+            x = 70 if side else 30
+            style = 'right' if side else 'left'
+            bend = 63 if side else 37
+            paths.append(f'<path class="{style}" d="M50 50 C{bend} 50 {bend} {y} {x} {y}"/>')
+            card = anchor.replace('>', f'><small>{escape(caption)}</small>', 1)
+            branches.append(
+                f'<div class="branch {style}" style="grid-column:{1 + 2 * side};grid-row:{row + 1}">{card}</div>'
+            )
+    if not branches:
+        return '<p>No linked records in this snapshot.</p>'
+    total = len(left) + len(right)
+    return (
+        f'<div class="maphead" id="map"><small>{len(branches)} of {total} links</small>'
+        '<a href="#records">Table view ↓</a></div>'
+        f'<div class="graph" style="grid-template-rows:repeat({height},minmax(84px,auto))">'
+        f'<svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">{"".join(paths)}</svg>'
+        f'<a class="hub" style="grid-row:1/{height + 1}" href="#records"><small>{escape(kind)}</small>'
+        f'<strong>{escape(str(key))}</strong><small>Source rows ↓</small></a>{"".join(branches)}</div>'
+        '<div id="records"><a href="#map">↑ Visual map</a></div>'
+    )
+
+
+def heroes(db, args):
+    hero = number(args.get('hero', '8'))
+    ids = [r[0] for r in db.execute('SELECT DISTINCT hero_type FROM hero_body ORDER BY hero_type')]
+    if hero not in ids:
+        raise ValueError
+    out = '<h1>Hero relations</h1><p>Choose a hero ID to explore its campaign trees, motion slots and starting skills.</p>'
+    out += '<nav>' + ''.join(link('/heroes', f'Hero {h}', hero=h) for h in ids) + '</nav>'
+    trees = db.execute(
+        'SELECT tree,campaign,count(*) FROM hero_quest WHERE hero_type=? GROUP BY tree,campaign ORDER BY tree',
+        (hero,),
+    ).fetchall()
+    bodies = db.execute(
+        'SELECT body,model,count(*),count(DISTINCT animation) FROM hero_animation WHERE hero_type=? GROUP BY body,model ORDER BY body',
+        (hero,),
+    ).fetchall()
+    left = [(f'{c.title()} · tree {t}', link('/quests', f'{n} quests', tree=t)) for t, c, n in trees]
+    right = [
+        (f'Body {b} · {clips} clips', link('/animations', f'{n} motions', body=b))
+        for b, _, n, clips in bodies
+    ]
+    out += relation_map('Hero', hero, left, right)
+    out += table(
+        'Campaign|Tree|Quest declarations', ((c, link('/quests', t, tree=t), n) for t, c, n in trees)
+    )
+    out += table(
+        'Body|Model|Motions|Distinct clips',
+        ((link('/animations', b, body=b), model, n, clips) for b, model, n, clips in bodies),
+    )
+    return (
+        out
+        + '<h2>Starting skills</h2>'
+        + table(
+            'Slot|Skill|Source',
+            db.execute('SELECT slot,skill,source FROM hero_skill WHERE hero_type=? ORDER BY slot', (hero,)),
+        )
+    )
+
+
 def node(db, args):
     b, a, v = args['build'], number(args['address']), args.get('variant', 'original')
     row = db.execute(
@@ -207,27 +281,19 @@ def node(db, args):
         "SELECT target,'original',line FROM edges WHERE build=? AND caller=? AND variant=? ORDER BY target,line",
         (b, a, v),
     )
-    groups = []
-    for label, edges in [('Callers →', incoming), ('→ Callees', outgoing)]:
+    groups, rows = [], []
+    for label, edges in [('Caller', incoming), ('Callee', outgoing)]:
         lines = {}
         for addr, variant, line in edges:
             lines.setdefault((addr, variant), []).append(str(line))
-        nodes = [
-            function(b, addr, variant) + f'<small>{variant} · line {", ".join(refs)}</small>'
-            for (addr, variant), refs in lines.items()
-        ]
-        more = (
-            f'<details><summary>{len(nodes) - 6} more</summary>{"".join(nodes[6:])}</details>'
-            if len(nodes) > 6
-            else ''
-        )
-        groups.append(
-            f'<section>{label} ({len(nodes)})'
-            + (''.join(nodes[:6]) or '<small>None recorded</small>')
-            + more
-            + '</section>'
-        )
-    out += f'<div class="graph">{groups[0]}<b>{b}<code>0x{a:08X}</code></b>{groups[1]}</div>'
+        group = []
+        for (addr, variant), refs in lines.items():
+            anchor = function(b, addr, variant)
+            group.append((f'{label} · line {refs[0]}', anchor))
+            rows.append((label, anchor, variant, ', '.join(refs)))
+        groups.append(group)
+    out += relation_map(b, f'0x{a:08X}', *groups)
+    out += table('Direction|Address|Variant|Reference lines', rows)
     info = db.execute(
         'SELECT classification FROM annotations WHERE build=? AND address=?', (b, a)
     ).fetchone()
@@ -264,23 +330,31 @@ def script(db, args):
         if db.execute('SELECT 1 FROM hero_quest WHERE tree=? AND quest_id=?', (tree, row[0])).fetchone():
             quest = link('/quests', quest, tree=tree, q=row[0])
     out = f'<h1>Procedure {vec}</h1><p>Tree {tree} · {quest} · offset {row[1]} · {row[2]} bytes</p>'
+    tables = ''
+    sides = [[], []]
     for title, key in [('Calls', 'caller'), ('Called by', 'callee')]:
         edges = db.execute(
             f'SELECT caller,callee,file,offset,opcode FROM procedure_edge WHERE tree=? AND {key}=? ORDER BY file,offset',
             (tree, vec),
         )
-        out += f'<h2>{title}</h2>' + table(
+        edges = edges.fetchall()
+        for caller, callee, _, offset, _ in edges:
+            target = callee if key == 'caller' else caller
+            if target is not None:
+                sides[int(key == 'caller')].append((f'{title} · {offset}', procedure(tree, target)))
+        tables += f'<h2>{title}</h2>' + table(
             'Caller|Callee|File|Offset|Opcode',
             (
                 (procedure(tree, c), procedure(tree, t), file, offset, op)
                 for c, t, file, offset, op in edges
             ),
         )
-    return out
+    return out + relation_map(f'Tree {tree}', f'Procedure {vec}', *sides) + tables
 
 
 PAGES = {
     '/': 'Overview',
+    '/heroes': 'Heroes',
     '/functions': 'Functions',
     '/quests': 'Quests',
     '/items': 'Items',
@@ -342,7 +416,14 @@ def browse(db, path, args):
 
         def cells(t, quest, campaign, hero, offset):
             links = vectors.get((t, quest), [])
-            return link(path, quest, tree=t, q=quest), t, campaign, hero, offset, ' · '.join(links) or '—'
+            return (
+                link(path, quest, tree=t, q=quest),
+                t,
+                campaign,
+                link('/heroes', hero, hero=hero),
+                offset,
+                ' · '.join(links) or '—',
+            )
     elif path == '/items':
         hint = 'Item type, e.g. 4053'
         query = 'SELECT type,category,source,slot,inherited_from FROM item'
@@ -356,6 +437,8 @@ def browse(db, path, args):
                 title += f' · {key} {value}'
                 where(f'type IN (SELECT type FROM {relation} WHERE {key}=?)', value)
 
+        item_sets, modifiers = [], []
+
         def cells(item, cat, src, slot, parent):
             sets = [
                 link(path, s, set_id=s)
@@ -365,6 +448,9 @@ def browse(db, path, args):
                 link(path, m, modifier=m)
                 for (m,) in db.execute('SELECT modifier FROM modifier_item WHERE type=?', (item,))
             ]
+            if q:
+                item_sets.extend(('Set', anchor) for anchor in sets)
+                modifiers.extend(('Modifier', anchor) for anchor in mods)
             return (
                 link(path, item, q=item),
                 cat,
@@ -388,7 +474,7 @@ def browse(db, path, args):
 
         def cells(hero, body, model, motion, clip, offset):
             return (
-                hero,
+                link('/heroes', hero, hero=hero),
                 link(path, body, body=body),
                 model,
                 link(path, motion, q=motion),
@@ -410,7 +496,29 @@ def browse(db, path, args):
             [x for pair in wanted for x in pair],
         ):
             vectors.setdefault((t, quest), []).append(procedure(t, vector))
-    out += table(headers, (cells(*r) for r in rows[:LIMIT]))
+    rendered = [cells(*r) for r in rows[:LIMIT]]
+    if path == '/quests' and q and len(rows) == 1:
+        t, quest, campaign, hero, _ = rows[0]
+        out += relation_map(
+            f'Tree {t}',
+            f'Quest {quest}',
+            [(campaign.title(), link('/heroes', f'Hero {hero}', hero=hero))],
+            [('Procedure', a) for a in vectors.get((t, quest), [])],
+        )
+    elif path == '/items' and q and rows:
+        item, _, _, _, parent = rows[0]
+        if parent is not None:
+            item_sets.append(('Inherits from', link(path, parent, q=parent)))
+        out += relation_map('Item', item, item_sets, modifiers)
+    elif path == '/animations' and q and len(rows) == 1:
+        hero, body, _, motion, clip, _ = rows[0]
+        out += relation_map(
+            f'Body {body}',
+            f'Motion {motion}',
+            [('Hero', link('/heroes', hero, hero=hero))],
+            [('Animation', link(path, clip, animation=clip))],
+        )
+    out += table(headers, rendered)
     pager = [
         link(path, label, **{**args, 'page': n})
         for label, n, show in [('Previous', page - 1, page > 1), ('Next', page + 1, len(rows) > LIMIT)]
@@ -425,6 +533,8 @@ def render(db, url):
     args = dict(parse_qsl(parsed.query, max_num_fields=12))
     if path == '/':
         content = overview(db)
+    elif path == '/heroes':
+        content = heroes(db, args)
     elif path == '/function':
         content = node(db, args)
     elif path == '/procedure':

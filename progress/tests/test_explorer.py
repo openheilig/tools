@@ -55,6 +55,25 @@ class ExplorerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.page('/function?build=armalion-dec01&address=0x080c6172')
 
+    def test_maps_preserve_scope_and_drill_down(self):
+        for url, targets in [
+            ('/heroes?hero=8', ('tree=20', 'tree=10', 'body=8', '189 quests')),
+            ('/heroes?hero=6', ('body=6', 'body=7')),
+            ('/procedure?tree=20&vector=678', ('tree=20&amp;vector=824', 'tree=20&amp;vector=677')),
+            ('/items?q=4053', ('set_id=1', 'modifier=332')),
+            ('/quests?tree=20&q=32', ('hero=8', 'vector=824')),
+            ('/animations?body=1&q=1', ('hero=1', 'animation=1467')),
+            ('/function?build=linux1002&address=0x080c6172', ('0x080B9816', '0x080C5846')),
+        ]:
+            with self.subTest(url=url):
+                graph, rows = self.page(url).split('id="records"', 1)
+                self.assertIn('<svg', graph)
+                self.assertIn('<table', rows)
+                for target in targets:
+                    self.assertIn(target, graph)
+        with self.assertRaises(ValueError):
+            self.page('/heroes?hero=999')
+
     def test_quest_chain_and_other_links(self):
         self.assertIn('vector=824', self.page('/quests?tree=20&q=32'))
         self.assertIn('vector=678', self.page('/procedure?tree=20&vector=824'))

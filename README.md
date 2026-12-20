@@ -66,6 +66,12 @@ checks the unpacked SHA-256, uses a temporary read-only copy and listens
 only on `127.0.0.1`. Use `--no-open` to print the URL without opening a
 tab, `--port 8778` to choose a port, and Ctrl-C to stop.
 
+Open **Heroes** to follow a campaign tree or animation body. Select a
+quest, item or motion to see its map. Each branch opens a related record
+or filtered list. The center jumps to the tables, which retain every link
+even when the map previews only six per side. On small screens the branches
+stack beneath the center.
+
 Start with **Stair command remapping** on the overview to compare the
 three documented addresses. Follow callers and callees by clicking their
 addresses. Function search accepts addresses, builds, source hash fragments

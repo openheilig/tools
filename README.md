@@ -10,9 +10,8 @@ recovery tools can run without launching the game. No game data is bundled.
 
 **Private workspace, 2026-12-20:** Run `./doctor graft` at the workspace
 root for live [file coverage](binary/README.md#local-source-graph).
-The totals include documentation, screenshots and metadata. Of the 219
-tools files, 197 are structural code and the research graph covers the
-other 22. The [evidence refresh](binary/README.md#evidence-inventory-maintenance)
+The totals include documentation, screenshots and metadata as well as code.
+The [evidence refresh](binary/README.md#evidence-inventory-maintenance)
 records a separate dated count in the dashboard and relations database.
 
 This checkout also holds private operational tooling. Check the
@@ -49,6 +48,35 @@ reports the pinned legacy exceptions.
 Historical capture/patch/profiling drivers can launch, terminate or mutate local
 processes/files. Read their headers first; this source update does not
 authorize or qualify their execution.
+
+## Portable relations database
+
+Run `python3 -B progress/public_relations.py NATIVE CATALOGUE OUTPUT` from
+the tools checkout beside the matching engine checkout. Supply read-only
+snapshots of the native index and schema 29 catalogue. Use a new output
+path outside the repositories. Neither source database is a release file.
+
+The export keeps numerical IDs and offsets, source hashes, classification
+reasons, grades and reviewed identifiers. It omits paths, original names,
+dialogue, book text, raw annotations, code, search indexes and save data.
+It is a selection of relations, not a backup or a replacement for the
+private tools. Review the output separately before distribution.
+
+```sql
+-- Which procedures does the Dwarf pirate quest call?
+SELECT caller, callee, file, offset FROM procedure_edge
+WHERE tree = 20 AND file = 'funkcode' AND offset IN (74493, 57827);
+
+-- How many eligible Linux functions reach each documented threshold?
+SELECT count(*) AS eligible, sum(level >= 1) AS identified,
+       sum(level >= 4) AS verified FROM progress_owner
+WHERE build = 'linux1002' AND excluded IS NULL;
+```
+
+Join native functions to outgoing edges on build, address = caller and
+variant. An edge is a text reference, not proof of execution. Join a
+script site to its catalogue source by source ID and keep tree, file and
+offset together. Behaviour links refer to the engine's behaviour catalogue.
 
 ## Private lookups · 2026-12-19
 

@@ -16,6 +16,34 @@ class CatalogueTests(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.db.executescript(c.SCHEMA)
 
+    def test_missing_qualification_trace_is_restored_before_source_registration(self):
+        import hashlib
+        import subprocess
+        import qualification_cold as cold
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory(dir=c.WORK) as directory:
+            root = Path(directory)
+            key = 'RE3/run-01/gameplay-trace.jsonl'
+            original = root / key
+            original.parent.mkdir(parents=True)
+            data = b'{"fixture":true}\n'
+            packed = subprocess.check_output(['zstd', '-qc'], input=data)
+            archive = root / 'frames.zst'
+            archive.write_bytes(packed)
+            digest = hashlib.sha256(data).hexdigest()
+            index = dict(schema=1, archive=str(archive), size=len(packed), files={key: dict(
+                mode=0o600, mtime_ns=1700000000000000000, bytes=len(data), packed=len(packed),
+                offset=0, sha256=digest, compressed_sha256=hashlib.sha256(packed).hexdigest())})
+            inputs = c.Inputs(self.db, root)
+            with patch.object(cold, 'REVERSE', root), patch.object(cold, 'INDEX', archive), \
+                    patch.object(cold, 'load', return_value=index):
+                self.assertEqual(inputs.register(original)[2], digest)
+                self.assertEqual(original.read_bytes(), data)
+                inputs.stable()
+                with self.assertRaises(ValueError):
+                    inputs.register(original.with_name('font-trace.jsonl'))
+
     def test_exact_framing_and_bad_tail(self):
         with self.assertRaises(ValueError):
             c.events(self.db, 1, bytes.fromhex('0100080002000000ff'))

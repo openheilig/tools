@@ -250,8 +250,21 @@ Schema 14 also requires the eight complete `retail_history.TRACES` sessions
 (manifests and unmodified gameplay JSONL), both mix manifests, the retained
 `c0c1-native-pipewire.dpnHCq/native.pcm` and the private `pipewire-evidence.json`
 beside `speech-windows.json`. `retail_media_evidence.pipewire(db)` recomputes
-the latter PCM measurements from a read-only catalogue. Keep recording IDs
-separate. `trace_call` stores selected matched pairs, not every trace field;
+the latter PCM measurements from a read-only catalogue. Keep recording IDs separate.
+The private catalogue restores missing indexed qualification traces on
+demand. `audit/qualification-cold.json` binds one compressed frame to its
+exact original path, mode, modification time and SHA-256. An interruption
+retains a resumable partial frame. The reader prefers the local compressed
+replica `audit/qualification-cold.zst` and requires mounted NAS Projects if
+both the trace and the replica are absent. No missing run can be
+substituted, replayed or inferred. To restore or verify an individual
+indexed file from the integrated tools directory:
+
+```sh
+/usr/bin/python3 -B system/qualification_cold.py RE3/consolidated-gameplay-08/gameplay-trace.jsonl
+```
+
+`trace_call` stores selected matched pairs, not every trace field;
 follow `trace_run.source` and serials for raw evidence. `sound_wording` and
 `patch_voice_site` are authored resource lookups, not speech recognition.
 No Windows installer or client execution is needed.

@@ -22,6 +22,8 @@ import retail_builds
 import retail_evidence
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'drive'))
 import retail_history
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'system'))
+from qualification_cold import recover_missing
 import retail_windows
 import retail_relations as relations
 import retail_links as links
@@ -77,6 +79,8 @@ class Inputs:
 
     def register(self,path):
         if path not in self.files:
+            if path.name.endswith('-trace.jsonl') and not path.exists():
+                recover_missing(path)
             require(path.is_file() and path.absolute()==path.resolve(),'noncanonical input: '+str(path))
             info=path.stat()
             digest=sha(path)

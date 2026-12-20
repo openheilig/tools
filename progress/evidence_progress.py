@@ -80,7 +80,22 @@ def measure_graft():
             and not report['freshness']['research']['removed']
             and all(not row['removed'] for row in report['freshness']['code'].values()),
             'incomplete Graft file inventory; rebuild the local graph before recording coverage')
-    return dict(date=str(date.today()), repositories=repositories)
+    resolution = report['coverage']['resolution']
+    return dict(date=str(date.today()), repositories=repositories,
+                source=resolution['source'], source_categories=resolution['source_categories'])
+
+
+def source_rows(graft):
+    if not graft or 'source' not in graft:  # Older snapshots only measured files.
+        return []
+    statuses, categories = graft['source'], graft['source_categories']
+    require(all(isinstance(counts, dict) and all(type(n) is int and n >= 0 for n in counts.values())
+                for counts in (statuses, categories))
+            and sum(statuses.values()) == sum(categories.values()),
+            'invalid or incomplete Graft source counts; rebuild the local graph')
+    return sorted((dimension, label, count, graft['date'])
+                  for dimension, counts in (('status', statuses), ('category', categories))
+                  for label, count in counts.items())
 
 
 def advance(history, current):
@@ -297,6 +312,7 @@ TABLES = {
     'progress_file': 'path TEXT PRIMARY KEY,sha256 TEXT',
     'progress_context': 'kind TEXT,id TEXT,status TEXT,evidence TEXT,PRIMARY KEY(kind,id)',
     'progress_graft': 'repository TEXT PRIMARY KEY,current INTEGER,total INTEGER,measured TEXT',
+    'progress_graft_source': 'dimension TEXT,label TEXT,mentions INTEGER,measured TEXT,PRIMARY KEY(dimension,label)',
     'progress_history': 'sequence INTEGER PRIMARY KEY,snapshot TEXT',
 }
 
@@ -355,6 +371,7 @@ def collect(db, graft):
         [('scenario', s['name'], 'repeat only', encode(s)) for s in scenarios] +
         [('regression', r['id'], r['status'], encode(r)) for r in regressions])
     tables['progress_graft'] = []
+    tables['progress_graft_source'] = source_rows(graft)
     if graft:
         graft_summary(graft['repositories'])
         tables['progress_graft'] = sorted((name, row['current'], row['total'], graft['date'])
@@ -529,6 +546,13 @@ def dashboard(entries):
                   'This counts hash-matched files across the three private integrations, including metadata-only '
                   'records. It excludes the separate private allowlist. It does not measure resolved links, '
                   'native ownership, understanding or parity. Run `./doctor graft` for live coverage.']
+        if 'source' in graft:
+            statuses = {'unresolved': 0, **graft['source']}
+            lines += ['', '### Source resolution', '',
+                      f"**{sum(statuses.values()):,} source mentions** at the {graft['date']} index snapshot. "
+                      'Status and category count the same mentions. Neither adds S/I credit.', '']
+            for title, counts in (('Status', statuses), ('Category', graft['source_categories'])):
+                lines += [title + ': ' + ' · '.join(f'{k} {v:,}' for k, v in sorted(counts.items())), '']
     lines += ['', '### Inventory history', '',
               'Compare within a version. A version change can add units without a regression. '
               'Full cumulative counts, review status and byte weights for each subsystem are in the history file.', '',
@@ -590,7 +614,7 @@ def gaps():
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('sync', 'check', 'gaps', 'corpus'))
-    parser.add_argument('--graft', action='store_true', help='record current repository file coverage during sync')
+    parser.add_argument('--graft', action='store_true', help='record file coverage and source resolution during sync')
     parser.add_argument('--owner', type=lambda s: int(s, 0), help='show all candidate references for this Linux owner')
     parser.add_argument('--finding', help='show one finding, including suffixes such as 0b')
     try:

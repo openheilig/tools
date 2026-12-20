@@ -27,6 +27,21 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ep.graft_summary(counts)
 
+    def test_source_rows_keep_measurement_date_and_require_complete_categories(self):
+        graft = dict(date='2026-12-17')
+        self.assertEqual(ep.source_rows(graft), [])
+        graft.update(source={'verified': 2, 'missing': 1}, source_categories={'document': 3})
+        self.assertEqual(ep.source_rows(graft), [
+            ('category', 'document', 3, '2026-12-17'),
+            ('status', 'missing', 1, '2026-12-17'),
+            ('status', 'verified', 2, '2026-12-17')])
+        graft['source_categories']['document'] = 1
+        with self.assertRaises(ValueError):
+            ep.source_rows(graft)
+        graft['source'] = {'verified': 2, 'missing': -1}
+        with self.assertRaises(ValueError):
+            ep.source_rows(graft)
+
     def test_ordinary_and_qualified_are_not_inferred_from_files(self):
         row = dict(id='arrival', level=3, review='inferred', implementation='engine/a.gd',
                    evidence='engine/results.md', mode='fixture', test='engine/tools/movement_input_check.gd',
@@ -58,6 +73,16 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn('1/2 (50.0%)', report)
         self.assertIn('| all | +0 | +0 | +0 | +0 | +1 | +0 |', report)
         self.assertIn('First baseline', ep.dashboard([snapshot(0)]))
+        current = snapshot(1)
+        current['graft'] = dict(date='2026-12-17', source={'historical': 3},
+                                source_categories={'document': 3}, references=['private-reference'],
+                                repositories=dict.fromkeys(('engine', 'tools', 'research'), dict(current=1, total=1)))
+        report = ep.dashboard([current])
+        self.assertIn('3 source mentions', report)
+        self.assertIn('unresolved 0', report)
+        self.assertIn('historical 3', report)
+        self.assertIn('document 3', report)
+        self.assertNotIn('private-reference', report)
 
     def test_overlapping_studies_count_an_owner_once(self):
         branch = dict(scope='branch', level=5, review='reviewed')

@@ -196,6 +196,15 @@ or observed calls. Zero cannot rule out indirect references. Do not apply
 ARM branch decoding to this image. Run these from the sibling `graft-gdscript` checkout
 with `./workspace`. `./doctor graft --refresh` updates the snapshot.
 
+Use `./workspace resolution source --category stale-anchor` to inspect
+unmatched anchors. A historical Git witness records the revision and span
+or declaration, not the author's intent. The search covers at most 32
+local revisions per path. Armalion debug names identify records, not source
+bytes. A run-relative file is inferred unless its cited digest matches.
+`missing` means the recorded local location failed, not proof of deletion.
+Unbound filenames and artifacts stay unresolved without supporting context.
+The queue and its SQLite projection can mention the same file separately.
+
 Function-owner matches and address types are separate. A verified data
 range does not identify a variable. Inferred strings and unique filenames
 are not verified bindings. Historical paths and NAS receipts are not proof
@@ -232,8 +241,12 @@ python3 -B progress/progress_report.py
 
 The first build inventories current files. It may show stale native bindings
 until sync refreshes the derived `progress_*` tables in `native.sqlite`.
-`--graft` records the measured file counts and date in `progress_graft`
-and the coverage history. Plain `sync` preserves the last dated measurement
+`--graft` records dated file counts in `progress_graft` and source mention
+counts by status and category in `progress_graft_source` and the coverage
+history. Each breakdown covers the same mentions; do not add them together.
+The dashboard shows aggregates only, with no change to S/I credit.
+Use `./doctor graft` from the integration root for live counts.
+Plain `sync` preserves the last dated measurement
 without needing the fork. The dashboard and database are graph inputs, so
 rebuild once more after rendering. Never replace the native index with a
 bare corpus build. Normal doctor and startup verify the evidence, history

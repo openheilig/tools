@@ -247,13 +247,19 @@ def research_report(*, harness=False):
         if harness:
             print(f"Navigation: {'fresh' if current else 'stale; run ./doctor graft'}; not launch authorization")
             return current
+        statuses = {'unresolved': 0, **resolution['source']}
+        mentions = sum(statuses.values())
+        categories = resolution['source_categories']
+        if mentions != sum(categories.values()):
+            raise ValueError('incomplete source categories; rebuild the local graph')
         print(f"Graft research: {'fresh' if current else 'stale'}; "
               f"{docs['current']} current documents ({counts}); SQLite: {fresh['sqlite_input']}")
         print(f"Graft inventory: {inventory['classified']} classified; {inventory['categories']}")
         print(f"Resolution: {inventory['private_documents']} private documents; "
-              f"citation types {resolution['address_types']}; sources {resolution['source']}")
+              f"citation types {resolution['address_types']}")
+        print(f"Source mentions: {mentions}; status {statuses}; categories {categories}")
         print(f"Native .text gaps: {resolution['address_types'].get('code-gap', 0)} citations at "
-              f"{report['coverage']['native_gaps']} addresses; source categories {resolution['source_categories']}")
+              f"{report['coverage']['native_gaps']} addresses")
         if any(fresh[group][k] for group in ('native_research', 'native_code') for k in ('added', 'removed', 'changed')):
             print('Native relations stale: sync evidence and regenerate the dashboard before the final Graft refresh.')
         return current

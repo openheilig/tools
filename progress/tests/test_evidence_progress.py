@@ -62,6 +62,16 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(ep.exclusion('ctor_003', 17, 'owner'), 'runtime')
         self.assertIsNone(ep.exclusion('sub_8000000', 6, 'owner'))
 
+    def test_queue_counts_do_not_inflate_status_totals(self):
+        graft = dict(date='2026-12-20', source={'historical': 2}, source_categories={'document': 2},
+                     queue=dict(paths=1, review=0, projections=2))
+        rows = ep.source_rows(graft)
+        self.assertIn(('queue', 'projections', 2, '2026-12-20'), rows)
+        self.assertEqual(sum(r[2] for r in rows if r[0] == 'status'), 2)
+        graft['queue']['review'] = 2
+        with self.assertRaises(ValueError):
+            ep.source_rows(graft)
+
     def test_trend_reports_changed_denominator_and_unknown(self):
         def snapshot(n):
             group = dict(S=ep.coverage([]), bytes=ep.coverage([]),

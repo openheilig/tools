@@ -203,7 +203,12 @@ local revisions per path. Armalion debug names identify records, not source
 bytes. A run-relative file is inferred unless its cited digest matches.
 `missing` means the recorded local location failed, not proof of deletion.
 Unbound filenames and artifacts stay unresolved without supporting context.
-The queue and its SQLite projection can mention the same file separately.
+`./workspace resolution source --explicit --status unresolved` filters
+declared queue evidence, including logs, text files and directories.
+Mirrored queue and SQLite mentions count once per unit and reference;
+both graph edges remain. `progress_graft_source` stores separate queue
+counts, not additional statuses. A historical Git path is not a live file.
+A run-relative candidate or timestamp alone does not establish identity.
 
 Function-owner matches and address types are separate. A verified data
 range does not identify a variable. Inferred strings and unique filenames

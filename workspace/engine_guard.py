@@ -258,6 +258,9 @@ def research_report(*, harness=False):
         print(f"Resolution: {inventory['private_documents']} private documents; "
               f"citation types {resolution['address_types']}")
         print(f"Source mentions: {mentions}; status {statuses}; categories {categories}")
+        queue = resolution['queue']
+        print(f"Queue evidence: {queue['review']}/{queue['paths']} distinct paths need review; "
+              f"{queue['projections']} duplicate projections excluded")
         print(f"Native .text gaps: {resolution['address_types'].get('code-gap', 0)} citations at "
               f"{report['coverage']['native_gaps']} addresses")
         if any(fresh[group][k] for group in ('native_research', 'native_code') for k in ('added', 'removed', 'changed')):

@@ -82,7 +82,7 @@ def measure_graft():
             'incomplete Graft file inventory; rebuild the local graph before recording coverage')
     resolution = report['coverage']['resolution']
     return dict(date=str(date.today()), repositories=repositories,
-                source=resolution['source'], source_categories=resolution['source_categories'])
+                source=resolution['source'], source_categories=resolution['source_categories'], queue=resolution['queue'])
 
 
 def source_rows(graft):
@@ -93,8 +93,13 @@ def source_rows(graft):
                 for counts in (statuses, categories))
             and sum(statuses.values()) == sum(categories.values()),
             'invalid or incomplete Graft source counts; rebuild the local graph')
+    queue = graft.get('queue', {})
+    if queue:
+        require(set(queue) == {'paths', 'review', 'projections'}
+                and all(type(n) is int and n >= 0 for n in queue.values())
+                and queue['review'] <= queue['paths'], 'invalid queue coverage')
     return sorted((dimension, label, count, graft['date'])
-                  for dimension, counts in (('status', statuses), ('category', categories))
+                  for dimension, counts in (('status', statuses), ('category', categories), ('queue', queue))
                   for label, count in counts.items())
 
 
@@ -551,6 +556,10 @@ def dashboard(entries):
             lines += ['', '### Source resolution', '',
                       f"**{sum(statuses.values()):,} source mentions** at the {graft['date']} index snapshot. "
                       'Status and category count the same mentions. Neither adds S/I credit.', '']
+            if queue := graft.get('queue'):
+                lines += [f"Queue: {queue['review']:,} of {queue['paths']:,} distinct declared evidence paths need review. "
+                          f"Counted {queue['projections']:,} mirrored mentions once. This snapshot includes logs, "
+                          "text and directories omitted by earlier filename scans. Examples are not dependencies.", '']
             for title, counts in (('Status', statuses), ('Category', graft['source_categories'])):
                 lines += [title + ': ' + ' · '.join(f'{k} {v:,}' for k, v in sorted(counts.items())), '']
     lines += ['', '### Inventory history', '',

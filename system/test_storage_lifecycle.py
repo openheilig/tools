@@ -52,6 +52,15 @@ class StorageTests(unittest.TestCase):
         linked.symlink_to(self.source)
         with self.assertRaises(ValueError): units.require_storage(linked)
 
+    def test_legacy_capture_receipt_uses_local_evidence_offline(self):
+        capture = self.root/'evidence/renderdoc-baseline-Zsaaf1/frame.rdc'
+        capture.parent.mkdir()
+        capture.write_bytes(b'local capture')
+        row = cold.plan(capture)
+        row['source'] = str(self.root/'tmp/renderdoc-baseline-Zsaaf1/frame.rdc')
+        with patch.object(cold, 'require_storage', side_effect=AssertionError('unexpected NAS probe')):
+            self.assertEqual(cold.readback(row, publish=True), 'original verified offline')
+
     def test_readback_offline_and_no_overwrite(self):
         row = cold.plan(self.source)
         archive = Path(row['NAS_path'])

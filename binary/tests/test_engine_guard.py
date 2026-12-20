@@ -89,9 +89,12 @@ class EngineGuardTests(unittest.TestCase):
             "import sys\nfrom pathlib import Path\n"
             "sys.exit(sys.argv[1:] != ['check'] or Path(__file__).with_suffix('.stale').exists())\n")
         shutil.copy2(BINARY / 'retention.py', binary)
+        system = binary.parent / 'system'
+        system.mkdir()
+        shutil.copy2(BINARY.parent / 'system/restore_cold_unit.py', system)
         for path in (self.guard, self.launcher):
             shutil.copy2(BINARY / path.name, path)
-        self.git(oracle / 'tools', 'add', 'binary')
+        self.git(oracle / 'tools', 'add', 'binary', 'system')
         self.record(oracle / 'tools', 'private guard')
         (self.root / 'tools/.git/info/exclude').write_text('/vendor')
         (self.private / 'analysis/tools').symlink_to('../../tools')
@@ -190,6 +193,17 @@ class EngineGuardTests(unittest.TestCase):
         self.doctor(ok=False)
         self.command(self.root, self.guard, 'install', ok=False)
         self.assertIn('exit 0', hook.read_text())
+
+    def test_offline_nas_discovery_never_probes_or_creates_the_share(self):
+        module = self.guard.parent.parent / 'system/restore_cold_unit.py'
+        missing = self.root / 'absent-share'
+        module.write_text(module.read_text().replace('/mnt/nas-projects', str(missing)))
+        project = str(missing / 'Code/openheilig').encode()
+        self.assertEqual(self.doctor('nas').strip(), project)
+        for command in ('startup', 'harness'):
+            self.assertIn(project, self.doctor(command))
+        self.doctor('nas', '--check', ok=False)
+        self.assertFalse(missing.exists())
 
     def test_startup_routes_to_candidate_and_detects_external_contributions(self):
         omp = self.root / 'omp'

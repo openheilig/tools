@@ -13,6 +13,13 @@ This checkout also holds private operational tooling. Check the
 Machine-specific NAS settings and raw evidence stay here; a public tool with
 the same name can require different inputs.
 
+From the workspace root, `./doctor nas` prints `/mnt/nas-projects/Code/openheilig`
+even offline. Startup and harness checks show the same configured path without
+contacting the NAS. Only `./doctor nas --check` probes the mounted cold store.
+Neither command mounts it. Keep working in `work/m001-oracle/` and save runs
+under `evidence/runs/`. If a required archive is remote-only, reconnect before
+restoring it. Never create a local substitute at the mountpoint.
+
 Public development tools, not a bundled retail runtime or a completed 1:1
 verification system. The [source update notes](SOURCE-UPDATE.md) distinguish
 reusable explicit-input tools from private capture infrastructure excluded from

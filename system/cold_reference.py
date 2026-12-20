@@ -13,11 +13,14 @@ from restore_cold_unit import STORE, require, require_storage, require_space
 from restore_gpu_trace import verify, fingerprint
 
 ROOT = Path(__file__).resolve().parents[4]
-ALLOWED = ('references', 'tmp/renderdoc-baseline-Zsaaf1')
+ALLOWED = ('references', 'evidence/renderdoc-baseline-Zsaaf1')
 
 
 def original(name):
     path = Path(name)
+    legacy = ROOT / 'tmp/renderdoc-baseline-Zsaaf1'
+    if path.is_relative_to(legacy):
+        path = ROOT / ALLOWED[1] / path.relative_to(legacy)
     require(path.is_absolute() and path.resolve() == path, 'linked or noncanonical original')
     require(any(path.is_relative_to(ROOT / s) for s in ALLOWED) and path.suffix in {'.mkv','.rdc'},
             'only named private reference video or RenderDoc evidence supported')

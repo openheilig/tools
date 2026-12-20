@@ -226,6 +226,8 @@ def main():
     sub.add_parser('install', help='activate hooks and local aliases without replacing unrelated files')
     sub.add_parser('startup', help='check live drift before a session; allow local work in progress')
     sub.add_parser('harness', help='offline harness preflight; report local work in progress')
+    sub.add_parser('nas', help='print the configured NAS project path without connecting').add_argument(
+        '--check', action='store_true', help='require the mounted private cold store; never mount it')
     sub.add_parser('progress', help='check evidence, relations and dashboard, including local edits')
     sub.add_parser('retention', help='report work, evidence and scratch inventory drift; never delete').add_argument(
         '--refresh', action='store_true', help='inventory current workspace roots without following links')
@@ -235,6 +237,16 @@ def main():
     export.add_argument('paths', nargs='+')
     args = parser.parse_args()
     op = args.operation
+    if op in (None, 'startup', 'harness', 'nas'):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, str(SCRIPT.parents[1] / 'system'))
+        from restore_cold_unit import NAS_PROJECT, STORE, storage_path
+        if op == 'nas':
+            print(NAS_PROJECT, flush=True)
+            if args.check:
+                require(storage_path(STORE).is_dir(), 'NAS cold store unavailable')
+            return
+        print(f'Optional NAS: {NAS_PROJECT} (not probed; ./doctor nas --check)', flush=True)
     if op in (None, 'startup', 'retention'):
         command = [sys.executable, '-B', SCRIPT.with_name('retention.py')]
         if op == 'retention':

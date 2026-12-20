@@ -29,7 +29,8 @@ def require_space(parent, size):
 
 
 NAS = Path('/mnt/nas-projects')
-STORE = NAS / 'Code/openheilig/.openheilig-cold-units'
+NAS_PROJECT = NAS / 'Code/openheilig'
+STORE = NAS_PROJECT / '.openheilig-cold-units'
 
 
 def storage_path(path):

@@ -10,7 +10,8 @@ import subprocess
 
 # Output files are not evidence for the next run. Keep both historical snapshots separate.
 OMIT = {'.gitignore', 'LICENSE', 'progress.md', 'progress/progress.png', 'progress/progress.svg',
-        'progress/progress-history.json', 'progress/coverage-history.json'}
+        'progress/progress-history.json', 'progress/coverage-history.json',
+        'progress/openheilig-relations.sqlite.gz'}
 LOG = 'log/autoresearch-results.tsv'
 SCHEMA = {
     'progress_document': 'path TEXT PRIMARY KEY,kind TEXT,sha256 TEXT,units INTEGER',

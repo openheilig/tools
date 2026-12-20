@@ -51,6 +51,10 @@ authorize or qualify their execution.
 
 ## Portable relations database
 
+To query the [committed snapshot](../research/README.md#portable-relations-database),
+unpack the archive in the sibling research checkout. You do not need the
+private input databases to use it.
+
 Run `python3 -B progress/public_relations.py NATIVE CATALOGUE OUTPUT` from
 the tools checkout beside the matching engine checkout. Supply read-only
 snapshots of the native index and schema 29 catalogue. Use a new output

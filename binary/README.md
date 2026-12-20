@@ -266,6 +266,12 @@ The directory reader regression covers both complete non-sentinel mesh
 banks; identifying the seven original probe inputs remains a provenance
 question, not a prerequisite for the parser test.
 
+The separate `armalion-original-pointer` receipt binds the original and
+port images, input reviews, logs, failed observations and one-use claims.
+`./doctor progress` checks their hashes. The dashboard compares relative
+scenery movement after the same click. It does not infer a world position
+or timing from a screenshot. Offline verification never launches an oracle.
+
 The first build inventories current files. It may show stale native bindings
 until sync refreshes the derived `progress_*` tables in `native.sqlite`.
 `--graft` records dated file counts in `progress_graft` and source mention

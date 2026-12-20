@@ -107,6 +107,39 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'repeat drift'):
                 ep.port_control(root, queue)
 
+    def test_original_pointer_keeps_the_mismatch_and_rejects_replaced_evidence(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            run = root / 'evidence/runs/comparison'
+            claims = root / 'evidence/workflow-reference-20261016/native-launch-claims'
+            claims.mkdir(parents=True)
+            run.mkdir(parents=True)
+            claim = claims / 'start.json'
+            claim.write_bytes(b'one-use')
+            capture = run / 'walked.png'
+            capture.write_bytes(b'original')
+            receipt = run / 'comparison.json'
+            record = dict(scope='armalion-original-pointer-v1', viewport=[1024, 768], click=[660, 395],
+                          hashes={capture.name: hashlib.sha256(capture.read_bytes()).hexdigest()},
+                          claims={claim.name: hashlib.sha256(claim.read_bytes()).hexdigest()},
+                          observations=[dict(build='december', original_px=[-154, -9], port_px=[-135, -12])])
+            def measure():
+                receipt.write_text(json.dumps(record))
+                item = {'class': 'armalion-original-pointer', 'file': str(receipt.relative_to(root)),
+                        'sha256': hashlib.sha256(receipt.read_bytes()).hexdigest()}
+                return ep.original_pointer(root, {'units': [{'evidence': [item]}]})
+            self.assertEqual(measure()['observations'][0]['original_px'], [-154, -9])
+            capture.write_bytes(b'replaced')
+            with self.assertRaisesRegex(ValueError, 'observation drift'):
+                measure()
+            capture.write_bytes(b'original')
+            claim.write_bytes(b'reopened')
+            with self.assertRaisesRegex(ValueError, 'observation drift'):
+                measure()
+            record['hashes'] = {'../walked.png': record['hashes'][capture.name]}
+            with self.assertRaisesRegex(ValueError, 'unsafe'):
+                measure()
+
     def test_followup_replaces_only_a_partial_verdict_in_totals(self):
         first = [('tmp/a', 'partial'), ('tmp/b', 'open'), ('tmp/c', 'reproduced')]
         updated = ep.recheck_counts(first, [('tmp/a', 'reproduced')])

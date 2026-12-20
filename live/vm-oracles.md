@@ -109,8 +109,9 @@ expose engine behaviour that retail hides.
 3. Copy only dgVoodoo2's `DDraw.dll` and `D3DImm.dll` (with its config) next
    to the executable. Armalion imports DirectDraw only and gets Direct3D 7
    through `QueryInterface`.
-4. Rename the `.bik` files under `Movie\`. There is no `nomovie` switch;
-   missing movies are logged and skipped.
+4. Rename the `.bik` files under `Movie\` in the disposable copy.
+   Missing movies are logged and skipped. The startup code also tests
+   `nomovie`, but these runs did not test that argument.
 5. Launch **`armalion_us.exe`**. Its compile stamp matches the shipped
    `DEBUG.LOG`, and it carries more debug strings than `armalion.exe`. The game
    sets a 1024×768 mode, the same size as retail captures.
@@ -154,3 +155,18 @@ fires `cCreature::receive_event(DAMAGE)` traces with `Ref`, `ALVL`, `DLVL`,
 
 When finished, QUIT from the menu, unregister the task, disconnect RDP, stop
 Xvfb and eject the ISO.
+
+## Armalion build differences under Wine
+
+The original September US and December 11 programs also reached play under
+Wine 11.23 with their own data. A 1024×768 Xvfb screen did not guarantee
+a 1024×768×16 DirectDraw mode. Disabling RANDR exposed the mode but the
+exclusive switch still failed. A private 1024×768 Wine virtual desktop
+with RANDR disabled passed the switch, Direct3D 7 device creation and page
+flip. Check all three before spending an observation on the game.
+
+**December's sixth menu entry is Load, not Quit.** New Campaign opens
+character creation. Escape there closed the application. Escape during play
+opened a Sound / Options / Quit overlay over the world. That frame alone
+does not show whether simulation time stopped. Never replay September menu
+coordinates against a different screen or build.

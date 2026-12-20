@@ -355,6 +355,30 @@ def port_control(root, queue):
     return {key: record[key] for key in ('paired_frames', 'orientations', 'commands', 'mesh_directories')}
 
 
+def original_pointer(root, queue):
+    items = [e for u in queue['units'] for e in u['evidence'] if e.get('class') == 'armalion-original-pointer']
+    if not items:
+        return None
+    require(len(items) == 1, 'duplicate original pointer receipt')
+    item = items[0]
+    path = root / item['file']
+    require(path.resolve() == path and path.is_relative_to(root / 'evidence/runs'), 'unsafe observation path')
+    data = path.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == item['sha256'], 'changed original pointer receipt')
+    record = json.loads(data)
+    require(record['scope'] == 'armalion-original-pointer-v1' and record['observations']
+            and record['hashes'] and record['claims'], 'incomplete original pointer observation')
+    for base, bindings in ((path.parent, record['hashes']),
+                           (root / 'evidence/workflow-reference-20261016/native-launch-claims', record['claims'])):
+        for name, expected in bindings.items():
+            source = base / name
+            require(source.resolve() == source and source.is_relative_to(base) and source.is_file(),
+                    'unsafe observation input')
+            with source.open('rb') as stream:
+                require(hashlib.file_digest(stream, 'sha256').hexdigest() == expected, 'original observation drift')
+    return {key: record[key] for key in ('viewport', 'click', 'observations')}
+
+
 def recheck_counts(first, followup):
     verdicts = {row[0]: row[1] for row in first}
     for original, verdict, *_ in followup:
@@ -457,6 +481,8 @@ def collect(db, graft):
     control = port_control(ROOT.parents[1], queue)
     if control:
         snapshot['armalion_port_control'] = control
+    if original := original_pointer(ROOT.parents[1], queue):
+        snapshot['armalion_original_pointer'] = original
     if verdicts:
         snapshot['armalion_recheck'] = verdicts
     if followup:
@@ -646,10 +672,20 @@ def dashboard(entries):
     if control := current.get('armalion_port_control'):
         lines += ['**Port repeatability, not native parity.** Two isolated runs matched across '
                   f"{control['paired_frames']} frames, {control['orientations']} equipped orientations and "
-                  f"{control['commands']} movement requests. No original runtime was sampled.", '',
+                  f"{control['commands']} movement requests. These two runs sampled only the port.", '',
                   f"**Mesh directory verification complete:** both historical readers were tested on all "
                   f"{control['mesh_directories']} non-sentinel meshes. The old reader accepted none; the corrected "
                   "reader accepted all. The identities of the original seven samples remain unknown.", '']
+    if original := current.get('armalion_original_pointer'):
+        width, height = original['viewport']
+        x, y = original['click']
+        lines += ['### Armalion original and port: one road click', '',
+                  f'Scenery displacement in pixels after a click at ({x}, {y}) on a {width}×{height} viewport. '
+                  'Original Windows builds ran under Wine. This measures screen motion, not world speed or pause timing.', '',
+                  '| Build | Original (x, y) | Port (x, y) |', '|---|---:|---:|']
+        for row in original['observations']:
+            lines.append(f"| {row['build'].title()} | {tuple(row['original_px'])} | {tuple(row['port_px'])} |")
+        lines.append('')
     lines += ['', '### Inventory history', '',
               'Compare within a version. A version change can add units without a regression. '
               'Full cumulative counts, review status and byte weights for each subsystem are in the history file.', '',
@@ -729,6 +765,8 @@ if __name__ == '__main__':
                 print('Armalion second pass (included above):', again)
             if control := entries[-1].get('armalion_port_control'):
                 print('Armalion port repeat only; original seven unidentified:', control)
+            if original := entries[-1].get('armalion_original_pointer'):
+                print('Armalion original pointer observations (not parity):', original['observations'])
         if action == 'gaps':
             gaps()
         if action == 'corpus':

@@ -1,3 +1,6 @@
+import hashlib
+import json
+import tempfile
 import sys
 import unittest
 from pathlib import Path
@@ -61,6 +64,26 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(ep.exclusion('.open', 6, 'owner'), 'imports/PLT')
         self.assertEqual(ep.exclusion('ctor_003', 17, 'owner'), 'runtime')
         self.assertIsNone(ep.exclusion('sub_8000000', 6, 'owner'))
+
+    def test_reconstruction_keeps_original_and_checks_bound_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            run = root / 'evidence/runs/test'
+            run.mkdir(parents=True)
+            result = run / 'results.json'
+            original = 'tmp/lost/report.txt'
+            result.write_text(json.dumps([dict(original=original, verdict='partial', limits='no runtime proof',
+                                               evidence={'records': 7})]))
+            receipt = dict(file='evidence/runs/test/results.json', **{'class': 'armalion-recheck'},
+                           sha256=hashlib.sha256(result.read_bytes()).hexdigest())
+            queue = {'units': [dict(evidence=[dict(file=original), receipt])]}
+            rows = ep.rechecks(root, queue)
+            self.assertEqual(rows[0][:2], (original, 'partial'))
+            with self.assertRaises(ValueError):
+                ep.rechecks(root, {'units': [dict(evidence=[receipt])]})
+            result.write_text('[]')
+            with self.assertRaises(ValueError):
+                ep.rechecks(root, queue)
 
     def test_queue_counts_do_not_inflate_status_totals(self):
         graft = dict(date='2026-12-20', source={'historical': 2}, source_categories={'document': 2},

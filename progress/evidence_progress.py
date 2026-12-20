@@ -305,6 +305,30 @@ def leads(native):
                 yield addr, number, line.split('\t', 1)[0]
 
 
+def rechecks(root, queue):
+    """Keep new observations distinct from missing originals and semantic grades."""
+    evidence = [item for unit in queue['units'] for item in unit['evidence']]
+    originals = {item['file'] for item in evidence}
+    rows = []
+    for item in evidence:
+        if item.get('class') != 'armalion-recheck':
+            continue
+        path = root / item['file']
+        require(path.resolve() == path and path.is_relative_to(root / 'evidence/runs')
+                and path.is_file(), 'unsafe reconstruction receipt')
+        data = path.read_bytes()
+        require(hashlib.sha256(data).hexdigest() == item['sha256'], 'changed reconstruction receipt')
+        records = json.loads(data)
+        require(isinstance(records, list) and records, 'empty reconstruction receipt')
+        for row in records:
+            require(row['original'] in originals and row['original'].startswith('tmp/')
+                    and row['verdict'] in ('reproduced', 'partial', 'open')
+                    and row['limits'] and row['evidence'], 'invalid reconstruction binding')
+            rows.append((row['original'], row['verdict'], item['file'], item['sha256'], encode(row)))
+    require(len({r[0] for r in rows}) == len(rows), 'duplicate reconstruction binding')
+    return sorted(rows)
+
+
 TABLES = {
     **research_corpus.SCHEMA,
     'progress_identity': 'build TEXT,address INTEGER,grade TEXT,best_name TEXT,routes TEXT,correspondence TEXT,PRIMARY KEY(build,address)',
@@ -318,6 +342,7 @@ TABLES = {
     'progress_context': 'kind TEXT,id TEXT,status TEXT,evidence TEXT,PRIMARY KEY(kind,id)',
     'progress_graft': 'repository TEXT PRIMARY KEY,current INTEGER,total INTEGER,measured TEXT',
     'progress_graft_source': 'dimension TEXT,label TEXT,mentions INTEGER,measured TEXT,PRIMARY KEY(dimension,label)',
+    'progress_armalion_recheck': 'original TEXT PRIMARY KEY,verdict TEXT,receipt TEXT,sha256 TEXT,record TEXT',
     'progress_history': 'sequence INTEGER PRIMARY KEY,snapshot TEXT',
 }
 
@@ -375,6 +400,7 @@ def collect(db, graft):
         [('queue', u['id'], u['status'], encode(u['evidence'])) for u in queue['units']] +
         [('scenario', s['name'], 'repeat only', encode(s)) for s in scenarios] +
         [('regression', r['id'], r['status'], encode(r)) for r in regressions])
+    tables['progress_armalion_recheck'] = rechecks(ROOT.parents[1], queue)
     tables['progress_graft'] = []
     tables['progress_graft_source'] = source_rows(graft)
     if graft:
@@ -390,6 +416,8 @@ def collect(db, graft):
                     leads=len(tables['progress_lead']), links=len(links), source=digest(tables),
                     differences=sum(b['difference'] for b in behaviours.values()),
                     contexts=Counter(r[0] for r in tables['progress_context']))
+    if tables['progress_armalion_recheck']:
+        snapshot['armalion_recheck'] = Counter(row[1] for row in tables['progress_armalion_recheck'])
     if graft:
         snapshot['graft'] = graft
     snapshot['digest'] = digest({k: v for k, v in snapshot.items() if k != 'date'})
@@ -562,6 +590,12 @@ def dashboard(entries):
                           "text and directories omitted by earlier filename scans. Examples are not dependencies.", '']
             for title, counts in (('Status', statuses), ('Category', graft['source_categories'])):
                 lines += [title + ': ' + ' · '.join(f'{k} {v:,}' for k, v in sorted(counts.items())), '']
+    if checks := current.get('armalion_recheck'):
+        lines += ['', '### Armalion evidence rechecks', '',
+                  f"Of {sum(checks.values())} historical claims selected for follow-up: "
+                  f"{checks.get('reproduced', 0)} reproduced, {checks.get('partial', 0)} partially supported, "
+                  f"{checks.get('open', 0)} open. These are new observations, not restored originals, "
+                  "semantic credit or retail parity. The original path gaps remain visible.", '']
     lines += ['', '### Inventory history', '',
               'Compare within a version. A version change can add units without a regression. '
               'Full cumulative counts, review status and byte weights for each subsystem are in the history file.', '',
@@ -635,6 +669,8 @@ if __name__ == '__main__':
         print('Evidence:', entries[-1]['digest'][:12], 'snapshots:', len(entries))
         if action == 'check':
             check_dashboard(entries)
+            if checks := entries[-1].get('armalion_recheck'):
+                print('Armalion rechecks (new evidence only):', checks)
         if action == 'gaps':
             gaps()
         if action == 'corpus':

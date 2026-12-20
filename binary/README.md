@@ -244,6 +244,16 @@ python3 -B progress/progress_report.py
 ../../../../doctor progress
 ```
 
+For the Armalion follow-up, `./doctor progress` verifies the digest of each
+`armalion-recheck` receipt against the private queue and compares its rows
+with `progress_armalion_recheck`. Each row names an existing historical
+reference. Reproduced means the stated observation was measured again,
+not that the historical file was found. Partial means only some assertions
+were checked. Open means no equivalent proof. A native address overlap
+is a lookup candidate, not evidence that the build or behavior matches.
+Only the aggregate counts enter the dashboard. Keep private receipts and
+their scripts with the corresponding run.
+
 The first build inventories current files. It may show stale native bindings
 until sync refreshes the derived `progress_*` tables in `native.sqlite`.
 `--graft` records dated file counts in `progress_graft` and source mention

@@ -260,6 +260,12 @@ Doctor checks both generations. The dashboard uses the latest result per
 original path, not the sum of the two passes. Corrected call sites and
 replacement examples do not establish the original runtime observation.
 
+`./doctor progress` checks the paired port captures and movement samples
+against their queue-bound receipt. Repeatability is not a native comparison.
+The directory reader regression covers both complete non-sentinel mesh
+banks; identifying the seven original probe inputs remains a provenance
+question, not a prerequisite for the parser test.
+
 The first build inventories current files. It may show stale native bindings
 until sync refreshes the derived `progress_*` tables in `native.sqlite`.
 `--graft` records dated file counts in `progress_graft` and source mention

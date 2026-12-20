@@ -329,6 +329,32 @@ def rechecks(root, queue, kind='armalion-recheck'):
     return sorted(rows)
 
 
+def port_control(root, queue):
+    items = [e for u in queue['units'] for e in u['evidence'] if e.get('class') == 'armalion-port-control']
+    if not items:
+        return None
+    require(len(items) == 1, 'duplicate Armalion control')
+    item = items[0]
+    path = root / item['file']
+    require(path.resolve() == path and path.is_relative_to(root / 'evidence/runs'), 'unsafe control path')
+    data = path.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == item['sha256'], 'changed Armalion control')
+    record = json.loads(data)
+    require(record['scope'] == 'port-only' and record['runs'] == 2
+            and re.fullmatch(r'[\w.-]+', record['pair']) and not record['pair'].startswith('.')
+            and record['paired_frames'] > 0
+            and sum(name.endswith('.png') for name in record['hashes']) == record['paired_frames']
+            and 'samples.json' in record['hashes'], 'invalid control scope')
+    for run in ('a', 'b'):
+        for name, expected in record['hashes'].items():
+            base = path.parent / record['pair'] / run
+            file = base / name
+            require(file.resolve() == file and file.is_relative_to(base) and file.is_file(), 'unsafe capture path')
+            with file.open('rb') as stream:
+                require(hashlib.file_digest(stream, 'sha256').hexdigest() == expected, 'Armalion repeat drift')
+    return {key: record[key] for key in ('paired_frames', 'orientations', 'commands', 'mesh_directories')}
+
+
 def recheck_counts(first, followup):
     verdicts = {row[0]: row[1] for row in first}
     for original, verdict, *_ in followup:
@@ -428,6 +454,9 @@ def collect(db, graft):
                     leads=len(tables['progress_lead']), links=len(links), source=digest(tables),
                     differences=sum(b['difference'] for b in behaviours.values()),
                     contexts=Counter(r[0] for r in tables['progress_context']))
+    control = port_control(ROOT.parents[1], queue)
+    if control:
+        snapshot['armalion_port_control'] = control
     if verdicts:
         snapshot['armalion_recheck'] = verdicts
     if followup:
@@ -614,6 +643,13 @@ def dashboard(entries):
             lines += [f"Second pass on {sum(again.values())} partial claims: "
                       f"{again.get('reproduced', 0)} reproduced, {again.get('partial', 0)} partial, "
                       f"{again.get('open', 0)} open. These results are included above, not added to the total.", '']
+    if control := current.get('armalion_port_control'):
+        lines += ['**Port repeatability, not native parity.** Two isolated runs matched across '
+                  f"{control['paired_frames']} frames, {control['orientations']} equipped orientations and "
+                  f"{control['commands']} movement requests. No original runtime was sampled.", '',
+                  f"**Mesh directory verification complete:** both historical readers were tested on all "
+                  f"{control['mesh_directories']} non-sentinel meshes. The old reader accepted none; the corrected "
+                  "reader accepted all. The identities of the original seven samples remain unknown.", '']
     lines += ['', '### Inventory history', '',
               'Compare within a version. A version change can add units without a regression. '
               'Full cumulative counts, review status and byte weights for each subsystem are in the history file.', '',
@@ -691,6 +727,8 @@ if __name__ == '__main__':
                 print('Armalion rechecks (new evidence only):', checks)
             if again := entries[-1].get('armalion_followup'):
                 print('Armalion second pass (included above):', again)
+            if control := entries[-1].get('armalion_port_control'):
+                print('Armalion port repeat only; original seven unidentified:', control)
         if action == 'gaps':
             gaps()
         if action == 'corpus':

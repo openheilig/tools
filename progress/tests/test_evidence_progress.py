@@ -85,6 +85,28 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ep.rechecks(root, queue)
 
+    def test_port_control_refuses_changed_second_capture(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            run = root / 'evidence/runs/control'
+            for repeat in ('a', 'b'):
+                frame = run / 'pair' / repeat / 'pose.png'
+                frame.parent.mkdir(parents=True)
+                frame.write_bytes(b'frame')
+                (frame.parent / 'samples.json').write_bytes(b'[]')
+            data = json.dumps(dict(scope='port-only', pair='pair', runs=2, paired_frames=1,
+                                   commands=1, orientations=1, mesh_directories=1,
+                                   hashes={'pose.png': hashlib.sha256(b'frame').hexdigest(),
+                                           'samples.json': hashlib.sha256(b'[]').hexdigest()})).encode()
+            (run / 'result.json').write_bytes(data)
+            item = {'file': 'evidence/runs/control/result.json', 'class': 'armalion-port-control',
+                    'sha256': hashlib.sha256(data).hexdigest()}
+            queue = {'units': [{'evidence': [item]}]}
+            self.assertEqual(ep.port_control(root, queue)['paired_frames'], 1)
+            frame.write_bytes(b'drift')
+            with self.assertRaisesRegex(ValueError, 'repeat drift'):
+                ep.port_control(root, queue)
+
     def test_followup_replaces_only_a_partial_verdict_in_totals(self):
         first = [('tmp/a', 'partial'), ('tmp/b', 'open'), ('tmp/c', 'reproduced')]
         updated = ep.recheck_counts(first, [('tmp/a', 'reproduced')])

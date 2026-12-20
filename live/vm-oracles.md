@@ -167,6 +167,9 @@ flip. Check all three before spending an observation on the game.
 
 **December's sixth menu entry is Load, not Quit.** New Campaign opens
 character creation. Escape there closed the application. Escape during play
-opened a Sound / Options / Quit overlay over the world. That frame alone
-does not show whether simulation time stopped. Never replay September menu
-coordinates against a different screen or build.
+opened a Sound / Options / Quit overlay over the world. **Beenden** there
+returns to the main menu. Wait for that screen, then choose its seventh
+entry, **Beenden**, to exit the program. Require exit 0 and both
+`Armalion Terminated` and `log closed` in the application log. The overlay
+alone does not establish a simulation pause. Never replay September menu
+coordinates against another screen or build.

@@ -143,6 +143,13 @@ class EvidenceTests(unittest.TestCase):
             record['observations'][0]['held_view_dx'] = 0
             with self.assertRaisesRegex(ValueError, 'missing original release'):
                 measure('armalion-held-pointer')
+            record['scope'] = 'armalion-timed-trajectory-v1'
+            with self.assertRaisesRegex(ValueError, 'incomplete trajectory builds or claims'):
+                measure('armalion-timed-trajectory')
+            record['claims'] = dict.fromkeys(('a', 'b', 'c', 'd'), '0' * 64)
+            record['observations'] = [dict(build=b, frames=60, clock_steps=59) for b in ('september', 'december')]
+            with self.assertRaisesRegex(ValueError, 'incomplete elapsed trajectory'):
+                measure('armalion-timed-trajectory')
 
     def test_followup_replaces_only_a_partial_verdict_in_totals(self):
         first = [('tmp/a', 'partial'), ('tmp/b', 'open'), ('tmp/c', 'reproduced')]

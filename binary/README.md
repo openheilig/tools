@@ -277,6 +277,13 @@ Each build needs its own steering trace. Compare at the last displayed
 view while the button was down: identical host delays can span different
 numbers of game frames. The original baseline has no such trace.
 
+`armalion-timed-trajectory` compares a separate pair of runs by elapsed
+counter ticks. The port receives pre-click clock state and frame intervals,
+not expected actor positions. The receipt binds both clock and exit runs,
+the private replay, and each original and port series. The dashboard
+distinguishes per-frame positions and cameras from active speed samples.
+These measurements do not change S/I grades or release authority.
+
 The first build inventories current files. It may show stale native bindings
 until sync refreshes the derived `progress_*` tables in `native.sqlite`.
 `--graft` records dated file counts in `progress_graft` and source mention

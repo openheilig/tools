@@ -373,6 +373,17 @@ def original_pointer(root, queue, kind='armalion-original-pointer'):
             require(type(row.get('held_view_dx')) is int
                     and f"{row['build']}/frames/steering.jsonl" in record['hashes'],
                     'missing original release observation')
+    if kind == 'armalion-timed-trajectory':
+        require([r['build'] for r in record['observations']] == ['september', 'december']
+                and len(record['claims']) == 4, 'incomplete trajectory builds or claims')
+        for row in record['observations']:
+            suffix = '/' + row['build'] + '/'
+            require(row['clock_steps'] == row['frames'] > 0
+                    and 0 < row['speed_samples'] == row['distance_samples'] <= row['frames']
+                    and row['frequency'] > 0 and 0 < row['first_motion_ticks'] <= row['last_motion_ticks'] <= row['raw_ticks']
+                    and all(any(path.endswith(suffix + name) for path in record['hashes'])
+                            for name in ('clock.json', 'actual.json', 'frames/steering.jsonl', 'events.log')),
+                    'incomplete elapsed trajectory')
     for base, bindings in ((path.parent, record['hashes']),
                            (root / 'evidence/workflow-reference-20261016/native-launch-claims', record['claims'])):
         for name, expected in bindings.items():
@@ -490,6 +501,8 @@ def collect(db, graft):
         snapshot['armalion_original_pointer'] = original
     if held := original_pointer(ROOT.parents[1], queue, 'armalion-held-pointer'):
         snapshot['armalion_held_pointer'] = held
+    if timed := original_pointer(ROOT.parents[1], queue, 'armalion-timed-trajectory'):
+        snapshot['armalion_timed_trajectory'] = timed
     if verdicts:
         snapshot['armalion_recheck'] = verdicts
     if followup:
@@ -705,6 +718,20 @@ def dashboard(entries):
             lines.append(f"| {row['build'].title()} | {row['held_view_dx']} | "
                          f"{tuple(row['original_px'])} | {tuple(row['port_px'])} |")
         lines.append('')
+    if timed := current.get('armalion_timed_trajectory'):
+        lines += ['### Armalion: elapsed road movement', '',
+                  'Replay starts from the measured pre-click clock. Input and raw frame intervals drive the port, '
+                  'not the original positions. Times are relative to the pre-click frame. '
+                  'The check covers the selected road and builds, not host performance or other routes.', '',
+                  '| Build | Frames | First / last motion (ms) | Position / camera errors | Speed and distance pairs | Float32 errors | Clean exit |',
+                  '|---|---:|---:|---:|---:|---:|---|']
+        for row in timed['observations']:
+            ms = 1000.0 / row['frequency']
+            lines.append(f"| {row['build'].title()} | {row['frames']} | "
+                         f"{row['first_motion_ticks']*ms:.1f} / {row['last_motion_ticks']*ms:.1f} | "
+                         f"{row['position_errors']} / {row['camera_errors']} | {row['speed_samples']} | "
+                         f"{row['float32_errors']} | {'Yes' if row['clean_exit'] else 'No'} |")
+        lines.append('')
     lines += ['', '### Inventory history', '',
               'Compare within a version. A version change can add units without a regression. '
               'Full cumulative counts, review status and byte weights for each subsystem are in the history file.', '',
@@ -788,6 +815,10 @@ if __name__ == '__main__':
                 print('Armalion original pointer baseline:', original['observations'])
             if held := entries[-1].get('armalion_held_pointer'):
                 print('Armalion matched release views (not timing parity):', held['observations'])
+            if timed := entries[-1].get('armalion_timed_trajectory'):
+                for row in timed['observations']:
+                    print('Armalion timed road:', row['build'], row['frames'], 'frames, errors (XY/view/float32):',
+                          row['position_errors'], row['camera_errors'], row['float32_errors'], 'clean exit:', row['clean_exit'])
         if action == 'gaps':
             gaps()
         if action == 'corpus':

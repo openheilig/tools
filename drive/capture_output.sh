@@ -3,7 +3,10 @@
 new_capture() {
     umask 077
     drive=$(cd -P -- "$(dirname -- "$0")" && pwd) || exit 1
-    workflow=$(cd -P -- "$drive/../../../workflow-reference-20261016" && pwd) || exit 1
+    private=$(cd -P -- "$drive/../../../.." && pwd) || exit 1
+    workflow=$private/evidence/runs/captures
+    [ "$(realpath -m "$workflow")" = "$workflow" ] || exit 1
+    mkdir -p "$workflow" || exit 1
     case $1 in ''|*[!A-Za-z0-9_-]*) echo 'Invalid capture label' >&2; exit 1;; esac
     printf '%s\n' "$2" | awk -F, 'NR != 1 || NF < 1 || NF > 64 {exit 1} {for(i=1;i<=NF;i++) if ($i !~ /^[0-9]+$/ || $i+0>2147483647 || (i>1 && $i+0<=$(i-1)+0)) exit 1}' || {
         echo 'Require 1–64 increasing millisecond timestamps' >&2; exit 1;

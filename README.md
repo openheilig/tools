@@ -127,10 +127,9 @@ Start with explicit-input readers such as `formats/pak.py`,
 supply your own files. Do not copy our private install, launcher, captures or
 databases to make a corpus-specific recipe run.
 
-The retail capture chain still includes hardcoded `/tmp` paths inside the C
-shim, shared-output cleanup and process termination. Setting `TMPDIR` alone
-does not isolate it. Those legacy recipes are experimental, not a safe
-read-only health check or a standalone 0.0.1 acceptance gate.
+The integrated harness isolates new outputs in `evidence/runs/` and
+refuses the old fixed-path capture observer. Do not use manual legacy
+preloads as a health check or to bypass native launch controls.
 
 `parity/start_scene_gate.sh` is a world-only regression ratchet that can
 update its baseline. It is not zero-difference retail equality and does not

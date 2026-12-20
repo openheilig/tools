@@ -48,11 +48,12 @@ class EngineGuardTests(unittest.TestCase):
         self.doctor(ok=False)
 
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(dir=BINARY.parents[2], prefix='guard-test-')
+        tmp = tempfile.TemporaryDirectory(dir=BINARY.parents[3] / 'tmp', prefix='guard-test-')
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / 'workspace with spaces'
         self.private = self.root / 'donotpublish'
-        oracle = self.private / 'tmp/m001-oracle'
+        (self.private / 'tmp').mkdir(parents=True)
+        oracle = self.private / 'work/m001-oracle'
         binary = oracle / 'tools/binary'
         oracle.mkdir(parents=True)
         (self.private / 'analysis/vendor').mkdir(parents=True)
@@ -121,7 +122,7 @@ class EngineGuardTests(unittest.TestCase):
     def test_research_and_tools_have_independent_guards_and_exports(self):
         for name, file in [('research', 'formats/example.md'), ('tools', 'binary/example.py')]:
             public = self.root / name
-            dev = self.private / 'tmp/m001-oracle' / name
+            dev = self.private / 'work/m001-oracle' / name
             self.record(public, 'forbidden', ok=False)
             self.record(dev, 'allowed')
             self.git(dev, 'push', 'origin', 'HEAD:refs/heads/export', ok=False)
@@ -133,7 +134,7 @@ class EngineGuardTests(unittest.TestCase):
             patch = self.doctor('--repo', name, 'export', '--approve', digest, file)
             self.assertEqual(Path(patch.decode().strip()).name, name + '.patch')
         self.assertEqual((self.private / 'analysis/tools').resolve(), self.guard.parents[1])
-        self.assertEqual((self.private / 'analysis/formats').resolve(), self.private / 'tmp/m001-oracle/research/formats')
+        self.assertEqual((self.private / 'analysis/formats').resolve(), self.private / 'work/m001-oracle/research/formats')
         self.doctor('--repo', 'tools', 'review', 'binary/engine_guard.py', ok=False)
         self.doctor('--repo', 'research', 'review', 'log/autoresearch-results.tsv', ok=False)
 
@@ -246,4 +247,4 @@ class EngineGuardTests(unittest.TestCase):
         for path in (self.dev / 'world').iterdir():
             result = self.doctor('review', 'main.gd', 'world/' + path.name, ok=False)
             self.assertEqual(result, b'')
-        self.assertFalse(list((self.private / 'tmp').glob('engine-export-*')))
+        self.assertFalse(list((self.private / 'evidence/exports').glob('engine-export-*')))

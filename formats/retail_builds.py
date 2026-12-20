@@ -200,8 +200,8 @@ def catalogue(db, inputs):
 
     # Keep authored Linux paths, even when a Windows file hashes identically.
     db.execute("""INSERT INTO build_source SELECT 'linux-installed',id,
-      CASE WHEN path LIKE 'tmp/%' THEN 'retained evidence' WHEN path='install/pak/models.tmp' THEN 'derived cache' ELSE 'content' END
-      FROM source WHERE (path LIKE 'install/%' OR path LIKE 'tmp/%') AND id NOT IN (SELECT source FROM build_source)""")
+      CASE WHEN path LIKE 'evidence/%' OR path LIKE 'tmp/%' THEN 'retained evidence' WHEN path='install/pak/models.tmp' THEN 'derived cache' ELSE 'content' END
+      FROM source WHERE (path LIKE 'install/%' OR path LIKE 'evidence/%' OR path LIKE 'tmp/%') AND id NOT IN (SELECT source FROM build_source)""")
     link('linux1002','reference export','analysis/decomp/linux1002/chunks/00036.c')
     wanted = {p[8:].casefold():i for i,p in db.execute("SELECT id,path FROM source JOIN build_source ON id=source WHERE build='linux-installed' AND role='content'")}
     for path in sorted((root/GOLD).rglob('*')):

@@ -17,7 +17,7 @@ class HarnessTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(dir=PRIVATE / 'tmp')
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.tools = self.root / 'tmp/m001-oracle/tools'
+        self.tools = self.root / 'work/m001-oracle/tools'
         self.parity = self.tools / 'parity'
         self.parity.mkdir(parents=True)
         (self.tools.parent / 'engine').mkdir()

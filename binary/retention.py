@@ -9,7 +9,7 @@ import stat
 import tempfile
 
 PRIVATE = Path(__file__).resolve().parents[4]
-ROOT = PRIVATE / 'tmp'
+ROOT = PRIVATE
 MANIFEST = PRIVATE / 'audit/retention.json'
 PINS = {'.keep', '.pin', 'KEEP', 'PINNED'}
 
@@ -17,9 +17,12 @@ PINS = {'.keep', '.pin', 'KEEP', 'PINNED'}
 def policy(name, info):
     if stat.S_ISLNK(info.st_mode):
         return 'link-only'
-    if name == 'm001-oracle':
+    if name.startswith('work/'):
         return 'active-integrations'
-    if name.startswith(('workflow-reference-', 'milestone-', 'm001-', 'preservation-')):
+    if name.startswith('tmp/'):
+        return 'scratch-review'
+    name = name.split('/', 1)[-1]
+    if name.startswith(('workflow-reference-', 'milestone-', 'm001-', 'preservation-', 'runs')):
         return 'retain-evidence'
     if name.startswith(('engine-reconcile-', 'unify-', 'nas-', 'identity-', 'progress-backup-', 'research-index-')):
         return 'retain-recovery'
@@ -27,9 +30,16 @@ def policy(name, info):
 
 
 def roots():
-    if ROOT.is_symlink():
-        raise ValueError('linked scratch root')
-    return {entry.name: entry.stat(follow_symlinks=False) for entry in os.scandir(ROOT)}
+    entries = {}
+    for kind in ('work', 'evidence', 'tmp'):
+        directory = ROOT / kind
+        if directory.is_symlink():
+            raise ValueError(f'linked {kind} root')
+        if not directory.exists():
+            continue
+        for entry in os.scandir(directory):
+            entries[f'{kind}/{entry.name}'] = entry.stat(follow_symlinks=False)
+    return entries
 
 
 def describe(name, info):
@@ -37,6 +47,8 @@ def describe(name, info):
     row = dict(identity=[info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode)],
                policy=policy(name, info), files=0, allocated=0, latest_ns=info.st_mtime_ns,
                pins=0, managed=0, inaccessible=failures)
+    if stat.S_ISLNK(info.st_mode):
+        row['target'] = os.readlink(ROOT / name)
     if not stat.S_ISDIR(info.st_mode):
         row.update(files=int(stat.S_ISREG(info.st_mode)), allocated=info.st_blocks * 512)
         return row
@@ -71,6 +83,13 @@ def describe(name, info):
 
 def refresh(current):
     rows = {name: describe(name, info) for name, info in sorted(current.items())}
+    classes = PRIVATE / 'audit/layout-qZGRMjWC/classification.json'
+    if classes.is_file():
+        for name, record in json.loads(classes.read_text()).items():
+            for kind in ('tmp', 'evidence'):
+                row = rows.get(f'{kind}/{name}')
+                if row and row['policy'] != 'link-only':
+                    row['policy'] = record['tier']
     data = dict(schema=1, measured=datetime.now(timezone.utc).isoformat(), roots=rows)
     MANIFEST.parent.mkdir(mode=0o700, exist_ok=True)
     if MANIFEST.parent.is_symlink() or MANIFEST.is_symlink():
@@ -93,6 +112,10 @@ def report(verbose=False):
     rows = data['roots']
     changed = {name for name in rows.keys() & current.keys()
                if rows[name]['identity'] != [current[name].st_dev, current[name].st_ino, stat.S_IFMT(current[name].st_mode)]}
+    for name in current.keys() & rows.keys():
+        if 'target' in rows[name] and (not stat.S_ISLNK(current[name].st_mode)
+                or os.readlink(ROOT / name) != rows[name]['target'] or not (ROOT / name).exists()):
+            changed.add(name)
     drift = dict(unlisted=current.keys() - rows.keys(), missing=rows.keys() - current.keys(), replaced=changed)
     print(f"Retention snapshot {data['measured'][:10]}: {len(rows)} entries, "
           f"{sum(r['allocated'] for r in rows.values()) / 2**30:.1f} GiB counted, "

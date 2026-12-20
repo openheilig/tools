@@ -13,20 +13,20 @@ import tempfile
 
 SCRIPT = Path(__file__).resolve()
 PRIVATE = SCRIPT.parents[4]
-ORACLE = PRIVATE / 'tmp/m001-oracle'
+ORACLE = PRIVATE / 'work/m001-oracle'
 BRANCHES = {'engine': 'integration/engine-4.8', 'research': 'integration/research', 'tools': 'integration/tools'}
 MAIN = 'refs/heads/main'
 UPSTREAM = 'refs/remotes/origin/main'
-LINKS = {PRIVATE / 'godot-port': 'tmp/m001-oracle/engine',
+LINKS = {PRIVATE / 'godot-port': 'work/m001-oracle/engine',
          PRIVATE / 'doctor': str(SCRIPT.relative_to(PRIVATE)),
          PRIVATE.parent / 'doctor': str(SCRIPT.relative_to(PRIVATE.parent)),
          PRIVATE.parent / 'openheilig-main': str(SCRIPT.with_name('openheilig-main.sh').relative_to(PRIVATE.parent)),
-         PRIVATE / 'shim': 'tmp/m001-oracle/tools/shim',
-         PRIVATE / 'analysis/tools': '../tmp/m001-oracle/tools',
+         PRIVATE / 'shim': 'work/m001-oracle/tools/shim',
+         PRIVATE / 'analysis/tools': '../work/m001-oracle/tools',
          ORACLE / 'tools/vendor': '../../../analysis/vendor'}
 for name in ('formats', 'method', 'log', 'log/autoresearch-results.tsv',
              'builds/armalion-script-api.tsv', 'builds/gold-linux-resource-comparison.tsv'):
-    LINKS[PRIVATE / 'analysis' / Path(name).name] = '../tmp/m001-oracle/research/' + name
+    LINKS[PRIVATE / 'analysis' / Path(name).name] = '../work/m001-oracle/research/' + name
 
 
 def select_repo(name):
@@ -134,7 +134,7 @@ def wiring(install=False):
     for path, target in LINKS.items():
         if path.is_symlink() and os.readlink(path) == target:
             continue
-        public_target = target.replace('tmp/m001-oracle/', '../', 1)
+        public_target = target.replace('work/m001-oracle/', '../', 1)
         require(install and (not os.path.lexists(path) or
                 (path.is_symlink() and os.readlink(path) == public_target)),
                 f'missing or unexpected development link: {path}')
@@ -227,7 +227,7 @@ def main():
     sub.add_parser('startup', help='check live drift before a session; allow local work in progress')
     sub.add_parser('harness', help='offline harness preflight; report local work in progress')
     sub.add_parser('progress', help='check evidence, relations and dashboard, including local edits')
-    sub.add_parser('retention', help='report private scratch inventory drift; never delete').add_argument(
+    sub.add_parser('retention', help='report work, evidence and scratch inventory drift; never delete').add_argument(
         '--refresh', action='store_true', help='inventory current workspace roots without following links')
     sub.add_parser('review', help='print proposed public patch and approval digest').add_argument('paths', nargs='+')
     export = sub.add_parser('export', help='write the approved patch to a new private directory; never push')
@@ -282,7 +282,10 @@ def run(args):
         sys.stdout.buffer.write(patch + f'\nApproval SHA-256: {digest}\n'.encode())
         return
     require(args.approve == digest, 'approval does not match; review the exact patch again')
-    output = Path(tempfile.mkdtemp(prefix=f'{PUBLIC.name}-export-', dir=PRIVATE / 'tmp')) / f'{PUBLIC.name}.patch'
+    exports = PRIVATE / 'evidence/exports'
+    require(exports.resolve() == exports, 'linked export destination')
+    exports.mkdir(mode=0o700, parents=True, exist_ok=True)
+    output = Path(tempfile.mkdtemp(prefix=f'{PUBLIC.name}-export-', dir=exports)) / f'{PUBLIC.name}.patch'
     output.write_bytes(patch)
     print(output)
 

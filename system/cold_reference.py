@@ -48,7 +48,7 @@ def readback(row, publish=False):
         verify(dest,row)
         if publish: return 'original verified offline'
     remote = require_storage(remote)
-    parent = dest.parent if publish else ROOT/'tmp/workflow-reference-20261016'
+    parent = dest.parent if publish else ROOT/'evidence/workflow-reference-20261016'
     require(parent.is_dir() and parent.resolve()==parent, 'missing or linked restore parent')
     require_space(parent,row['bytes'])
     # Exercise a full readback to an independent local inode even when NAS

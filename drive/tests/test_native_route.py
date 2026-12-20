@@ -12,7 +12,7 @@ from unittest.mock import patch
 from PIL import Image
 
 MODULE = Path(__file__).resolve().parents[1] / "native_route.py"
-SCRATCH = MODULE.parents[4] / "tmp/workflow-reference-20261016"
+SCRATCH = MODULE.parents[4] / "evidence/workflow-reference-20261016"
 spec = importlib.util.spec_from_file_location("native_route", MODULE)
 route = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(route)

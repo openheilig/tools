@@ -127,6 +127,16 @@ class QualificationColdTests(unittest.TestCase):
         with patch.object(cold, 'INDEX', index), self.assertRaisesRegex(ValueError, 'unreviewed'):
             cold.load()
 
+    def test_duplicate_trace_uses_canonical_frame_with_own_metadata(self):
+        alias = 'integrated-preloads-111/source/current-target-path/012345abcdef-gameplay-trace.jsonl'
+        path = self.work / alias
+        path.parent.mkdir(parents=True)
+        self.data['files'][alias] = dict(self.row, mode=0o640)
+        with cold.borrow(self.work, self.data, alias):
+            self.assertEqual(path.read_bytes(), self.body)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+        self.assertFalse(path.exists())
+
     def test_record_cannot_exceed_archive(self):
         self.row['packed'] = self.data['size']
         with self.assertRaises(ValueError):

@@ -66,7 +66,7 @@ if [ -z "$DIR" ]; then
 	DRIVE_RETAIL_PRELUDE="$(sh "$TOOLS/drive/menu.sh" new)" \
 	DRIVE_RETAIL_OFFSET=$(sh "$TOOLS/drive/menu.sh" new --ready) \
 	sh "$TOOLS/drive/session.sh" "$label" "" 4000 20 >/dev/null || exit 1
-	DIR="$TOOLS/../../workflow-reference-20261016/drive-$label"
+	DIR="$OPENHEILIG_EVIDENCE/captures/drive-$label"
 fi
 
 R="$DIR/retail-4000.png"

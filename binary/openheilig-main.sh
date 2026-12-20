@@ -2,10 +2,10 @@
 # Explicit user entry point, not an automatically spawned helper.
 set -eu
 BINARY=$(/usr/bin/dirname -- "$(/usr/bin/realpath -- "$0")")
-ROOT=$(CDPATH= cd -- "$BINARY/../../../.." && pwd)
+ROOT=$(CDPATH='' cd -- "$BINARY/../../../.." && pwd)
 PROFILE="$ROOT/.omp/main-workflow.json"
 if [ "$#" -ge 2 ] && [ -d "$1" ]; then
-    ROOT=$(CDPATH= cd -- "$1" && pwd)
+    ROOT=$(CDPATH='' cd -- "$1" && pwd)
     case "$2" in
         /*) PROFILE=$2 ;;
         *) PROFILE=$ROOT/$2 ;;
@@ -18,6 +18,8 @@ if [ ! -r "$PROFILE" ]; then
 fi
 cd "$ROOT"
 /usr/bin/python3 -IB "$BINARY/engine_guard.py" startup >&2
-export SACRED_PORT="$ROOT/tmp/m001-oracle/engine"
+export SACRED_PORT="$ROOT/work/m001-oracle/engine"
 export SACRED_INSTALL="${SACRED_INSTALL:-$ROOT/install}"
+export OPENHEILIG_EVIDENCE="$ROOT/evidence/runs"
+export TMPDIR="$ROOT/tmp"
 exec omp --no-title --config "$PROFILE" "$@"

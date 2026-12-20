@@ -13,9 +13,9 @@ import sys
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", default="tmp/workflow-reference-20261016/capabilities.json")
+    parser.add_argument("--out", default="evidence/workflow-reference-20261016/capabilities.json")
     parser.add_argument("--refresh", action="store_true")
-    parser.add_argument("--session-observations", default="tmp/workflow-reference-20261016/session-observations.json")
+    parser.add_argument("--session-observations", default="evidence/workflow-reference-20261016/session-observations.json")
     args = parser.parse_args(argv)
     destination = Path(args.out)
     if not args.refresh:
@@ -77,12 +77,12 @@ def main(argv=None):
         "versions": versions, "optional_executables": optional, "modules_in_probe_python": modules,
         "current_proofs": current, "stale_proofs": stale,
         "routes": {
-            "native_source": "python3 -B tmp/m001-oracle/tools/binary/reference_source.py --help",
+            "native_source": "python3 -B work/m001-oracle/tools/binary/reference_source.py --help",
             "binary_CFG_or_types": "mounted IDA analyze_component/decompile/xref/type tools; exact staged build only",
             "quick_native_metadata": "rabin2 -Ij FILE; r2 -Nq -e bin.relocs.apply=true ... FILE (never -w or -d for static work)",
-            "authored_tools_graph": "graft --dir tmp/workflow-reference-20261016/graft-tools ... tmp/m001-oracle/tools",
-            "native_graph": "graft --dir tmp/workflow-reference-20261016/graft-native/BUILD ... tmp/workflow-reference-20261016/views/BUILD",
-            "GDScript": "xd://lsp definitions/references/symbols on tmp/m001-oracle/engine/*.gd",
+            "authored_tools_graph": "graft --dir evidence/workflow-reference-20261016/graft-tools ... work/m001-oracle/tools",
+            "native_graph": "graft --dir evidence/workflow-reference-20261016/graft-native/BUILD ... evidence/workflow-reference-20261016/views/BUILD",
+            "GDScript": "xd://lsp definitions/references/symbols on work/m001-oracle/engine/*.gd",
         },
         "semantic_or_release_admission": False,
     }

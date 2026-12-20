@@ -71,7 +71,7 @@ if it loads the same face.
 
 ## Offline retail catalogue
 
-**Current retained catalogue: schema 29.** The [catalogue guide](../../../workflow-reference-20261016/retail-oracle.75G00UMk/README.md)
+**Current retained catalogue: schema 29.** The [catalogue guide](../../../../evidence/workflow-reference-20261016/retail-oracle.75G00UMk/README.md)
 covers the schema 22–29 additions: wording, starting gear, teleport and
 placement links, book text, build/version/platform and hero relations.
 `view_catalogue.py` uses `catalogue_relations.py` to follow those links.
@@ -91,8 +91,8 @@ the merged-header cross-check and corresponding full retail regression.
 
 ```sh
 umask 077
-export TMPDIR="$PWD/tmp/workflow-reference-20261016"
-F=tmp/m001-oracle/tools/formats
+export TMPDIR="$PWD/evidence/workflow-reference-20261016"
+F=work/m001-oracle/tools/formats
 export CATALOGUE_DB="$TMPDIR/retail-catalogue.sqlite"
 python3 -B "$F/retail_catalogue.py" --output "$CATALOGUE_DB"
 python3 -B -m unittest discover -s "$F/tests" -p 'test_retail*.py'
@@ -279,6 +279,15 @@ inspection. It is not automatically evicted. To do that:
 ```sh
 /usr/bin/python3 -B system/qualification_cold.py RE3/consolidated-gameplay-08/gameplay-trace.jsonl
 ```
+
+For offline graphics, `system/cold_assets.py RE3/arrival126-01 --exec COMMAND`
+restores the original PPMs and bridge scenes for a reader. A whole-run
+`qualification_cold.py ... --exec` also stages graphics, while a single
+trace selector reads only that stream. Duplicate preload traces can be
+selected by their exact relative `integrated-preloads-.../source/...` path.
+Without `--exec`, a graphics or experiment restore is persistent. Use the
+exact names in the private storage manifest. Never replay a native run to
+replace a missing historical file.
 
 `trace_call` stores selected matched pairs, not every trace field;
 follow `trace_run.source` and serials for raw evidence. `sound_wording` and

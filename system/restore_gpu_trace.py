@@ -39,13 +39,13 @@ def restore(record, destination, evidence_root=None):
     require(destination.is_absolute() and destination.name in NAMES, 'unsupported trace destination')
     require(destination.parent.resolve() == destination.parent and not destination.is_symlink(),
             'trace path contains a symlink or noncanonical parent')
-    scratch = WORKSPACE / 'tmp/workflow-reference-20261016'
+    scratch = WORKSPACE / 'evidence/workflow-reference-20261016'
     if evidence_root is not None:
         allowed = evidence_root.resolve(strict=True)
         require(allowed.is_dir() and destination.parent.is_relative_to(allowed),
                 'trace destination outside declared evidence root')
     else:
-        require(destination.parent == WORKSPACE / 'tmp/apitrace' or destination.parent.is_relative_to(scratch),
+        require(destination.parent == WORKSPACE / 'evidence/apitrace' or destination.parent.is_relative_to(scratch),
                 'trace destination outside permitted private roots')
     require(type(record['bytes']) is int and record['bytes'] > 0, 'invalid trace length')
     require(isinstance(record['sha256'], str) and len(record['sha256']) == 64 and

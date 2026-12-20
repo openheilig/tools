@@ -74,12 +74,12 @@ Ignored caches and machines' private evidence do not form the baseline.
   the session. Startup warns about local work in progress or an unreachable
   remote; normal doctor refuses a dirty integration checkout. No automatic
   fetch, reset, stash or merge occurs.
-- For incoming work, fetch `origin` in `tmp/m001-oracle/engine`, inspect
+- For incoming work, fetch `origin` in `work/m001-oracle/engine`, inspect
   `origin/main`, then integrate reviewed upstream changes there. A merge
   incorporating that tip is allowed. Re-run doctor before further work.
   Never overwrite unexpected public changes or update the baseline to hide
   them. Preserve them separately and reconcile against the saved snapshot.
-- `tmp/m001-oracle/tools/binary/engine_guard.py install` from `donotpublish`
+- `work/m001-oracle/tools/binary/engine_guard.py install` from `donotpublish`
   installs missing local hooks and links. It refuses unrelated hooks or
   link targets. The engine's shared hooks protect branch refs and reject
   pushes, including tags and renamed refs. They are local accident prevention,
@@ -107,7 +107,7 @@ be reconciled back into integration before continuing.
 Run from `donotpublish`:
 
 ```sh
-REF=tmp/m001-oracle/tools/binary/reference_source.py
+REF=work/m001-oracle/tools/binary/reference_source.py
 python3 -B "$REF" stats
 python3 -B "$REF" show linux1002 0x824f354 --links
 ```
@@ -154,7 +154,8 @@ there and 29 of 2413 are in `sacred_orig`. Verify original-build citations on
 ## Private retention reporting
 
 Normal doctor and startup report the last `donotpublish/audit/retention.json`
-snapshot and compare the immediate `tmp/` entries by device, inode and type.
+snapshot and compare the immediate `work/`, `evidence/` and `tmp/` entries
+by device, inode and type. Broken or redirected compatibility links also fail.
 `./doctor retention` names added, missing or replaced entries and fails on
 that drift; ordinary development receives a warning. A replacement inside
 an existing directory is not detected by this fast check.
@@ -308,7 +309,7 @@ Run from the workspace root, with `PRIVATE_OUTPUT` set to an existing
 private directory **outside** source worktrees and original corpus inputs:
 
 ```sh
-python3 tmp/m001-oracle/tools/binary/decompile_audit.py \
+python3 work/m001-oracle/tools/binary/decompile_audit.py \
   --corpus win228eng=analysis/decomp/win228eng \
   --binary win228eng=analysis/decomp/win228eng/Sacred.exe \
   --output "$PRIVATE_OUTPUT/oracle-audit.json" \
@@ -326,7 +327,7 @@ only. `--version` prints `1.0`.
 The eight-build census can be collected in one invocation:
 
 ```sh
-python3 tmp/m001-oracle/tools/binary/decompile_audit.py \
+python3 work/m001-oracle/tools/binary/decompile_audit.py \
   --corpus armalion-dec01=analysis/decomp/armalion-dec01 \
   --corpus armalion-sep01=analysis/decomp/armalion-sep01 \
   --corpus armalion-us01=analysis/decomp/armalion-us01 \
@@ -385,10 +386,10 @@ warned, corrupt or unreadable input; **2** means CLI/output error.
 ### Export and deterministic checks
 
 ```sh
-<idalib-python> tmp/m001-oracle/tools/binary/decompile_dump.py \
+<idalib-python> work/m001-oracle/tools/binary/decompile_dump.py \
   <binary-or-i64> "$PRIVATE_OUTPUT/new-dump"
 python3 -m unittest discover \
-  -s tmp/m001-oracle/tools/binary/tests -p 'test_decompile_audit.py' -v
+  -s work/m001-oracle/tools/binary/tests -p 'test_decompile_audit.py' -v
 ```
 
 The exporter requires the existing idalib/IDA/Hex-Rays environment; no new

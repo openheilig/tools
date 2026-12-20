@@ -1672,7 +1672,7 @@ class RelaySession:
 
 def measure_runtime_content(install, output, private_home, private_tmp):
     script = Path(os.environ.get("OPENHEILIG_CONTENT_MEASURER",
-        TOOLS_ROOT.parents[2] / "tmp/milestone-0.0.1-qualification/reverse/measure_runtime_content.gd")).resolve(strict=True)
+        TOOLS_ROOT.parents[2] / "evidence/milestone-0.0.1-qualification/reverse/measure_runtime_content.gd")).resolve(strict=True)
     engine = TOOLS_ROOT.parent / "engine"
     if not script.is_file() or script.suffix != ".gd" or not (engine / "project.godot").is_file():
         raise ValueError("runtime content measurement requires a Godot script and sibling engine checkout")

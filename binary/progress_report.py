@@ -223,7 +223,7 @@ def progress(workspace=WORKSPACE, root=ROOT):
             for _, n, text, missing, warnings, *_ in corpus):
         raise ValueError("inconsistent original export counts")
 
-    receipt = (workspace / "tmp/workflow-reference-20261016/full-oracle-source-20261019T065524246Z"
+    receipt = (workspace / "evidence/workflow-reference-20261016/full-oracle-source-20261019T065524246Z"
                / "effective-source-final/verification.json")
     executable, imports = 73640, 952  # retained October 19 verification, not new decompilation
     if receipt.is_file():

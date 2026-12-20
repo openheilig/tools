@@ -329,7 +329,7 @@ def main():
     scratch = args.scratch.resolve(strict=True)
     SDL_SOURCE = args.sdl_source.resolve(strict=True)
     EVIDENCE = [path.resolve(strict=True) for path in args.evidence]
-    CLAIM = ROOT / 'tmp/workflow-reference-20261016/native-launch-claims/selector-pose-series-v5.json'
+    CLAIM = ROOT / 'evidence/workflow-reference-20261016/native-launch-claims/selector-pose-series-v5.json'
     need(all(path.is_relative_to(ROOT) for path in (INSTALL, WORKLIST, scratch, SDL_SOURCE, *EVIDENCE)),
          'menu inputs must be inside the declared workspace')
     need(scratch.is_dir() and not scratch.is_relative_to(INSTALL)

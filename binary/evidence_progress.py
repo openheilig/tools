@@ -13,7 +13,7 @@ import sys
 import research_corpus
 
 ROOT = Path(__file__).resolve().parents[2]
-REF = ROOT.parents[1] / 'tmp/workflow-reference-20261016'
+REF = ROOT.parents[1] / 'evidence/workflow-reference-20261016'
 DB = REF / 'native.sqlite'
 EFFECTIVE = REF / 'full-oracle-source-20261019T065524246Z/effective-source-final/effective.sqlite'
 HISTORY = ROOT / 'research/coverage-history.json'

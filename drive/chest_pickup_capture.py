@@ -131,7 +131,7 @@ def preflight(permit_path, execute):
     need(gate.route.script_steps(input_path.read_text()) == gate.route.script_steps(START), 'startup input differs')
     out = gate.workspace_path(permit['output'])
     need(not out.exists() and out.parent == permit_path.parent and out.name == 'retail', 'comparison output already exists or differs')
-    claim = ROOT / 'tmp/workflow-reference-20261016/native-launch-claims' / (policy['frontier']['sha256'] + '-' + KIND + '.json')
+    claim = ROOT / 'evidence/workflow-reference-20261016/native-launch-claims' / (policy['frontier']['sha256'] + '-' + KIND + '.json')
     need(not claim.exists(), 'comparison claim already consumed')
     if execute:
         need(policy.get('chest_pickup_acquisition') == {'file': str(permit_path.relative_to(ROOT)), 'sha256': sha(permit_path)},

@@ -20,7 +20,7 @@ def combat(db,inputs):
     # These pre-manifest logs have no executable digest. Keep them separate from qualified states.
     for leaf,expected in [('roll.log','fbbebdea41f57dd384c54849643373fee762952715dd92ff9c7c8b2b023d0415'),
                           ('dmg3.log','1fac21617afbece9f2f1a53e2d182a17b291e9c98eed8c45a14e772370d4097a')]:
-        path=inputs.root.parent/'tmp'/leaf
+        path=inputs.root.parent/'evidence'/leaf
         src,_,digest=inputs.register(path)
         require(digest==expected,'historical trace changed')
         db.execute("INSERT INTO build_source VALUES('lgp-combat-log',?,'historical trace')",(src,))
@@ -92,7 +92,7 @@ def supplemental_runs(db,inputs,work,exe_sha):
     report_source=register(db,inputs,root/report['file'],'arrival report')
     arrival=json.loads((root/report['file']).read_bytes())
     for binding in review['retained_runs']:
-        manifest=root/binding['file']
+        manifest=(root/binding['file']).resolve()
         directory=manifest.parent
         name=directory.name
         require(inputs.register(manifest)[2]==binding['sha256'],'supplement manifest changed')
@@ -511,7 +511,7 @@ def load_events(db,inputs,root,paths):
     for name in ('gameplay','fresh'):
         run=result[name]['run']
         require(inputs.register(root.parent/run['file'])[2]==run['sha256']
-                and (root.parent/run['file']).parent==paths['consolidated-gameplay-08' if name=='gameplay' else 'consolidated-load-08'],'load run mismatch')
+                and (root.parent/run['file']).parent.resolve()==paths['consolidated-gameplay-08' if name=='gameplay' else 'consolidated-load-08'],'load run mismatch')
     cut=result['first_load_cut']
     receipt=cut['source_timeline']
     path=root.parent/receipt['file']
@@ -590,7 +590,7 @@ def control_snapshot(db,inputs,folder,run,cap,frame,state):
 
 
 def runs(db,inputs,exe_sha,read_pak):
-    root=inputs.root.parent/'tmp'
+    root=inputs.root.parent/'evidence'
     native=root/'m001-oracle/native'
     reverse=root/'milestone-0.0.1-qualification/reverse/RE3'
     parents={child:k for k,(_,_,children) in SAVES.items() for child in children}

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 CLI = Path(__file__).with_name('restore_gpu_trace.py')
-SCRATCH = CLI.resolve().parents[4] / 'tmp/workflow-reference-20261016'
+SCRATCH = CLI.resolve().parents[4] / 'evidence/workflow-reference-20261016'
 
 
 class RestoreTraceTests(unittest.TestCase):

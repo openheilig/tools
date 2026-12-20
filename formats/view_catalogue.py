@@ -32,9 +32,9 @@ _valid_objects = set()
 
 
 def default_db():
-    here = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.realpath(__file__))
     hits = glob.glob(os.path.join(
-        here, "..", "..", "..", "workflow-reference-20261016",
+        here, "..", "..", "..", "..", "evidence", "workflow-reference-20261016",
         "retail-oracle.*", "catalogue.sqlite"))
     return hits[0] if hits else "catalogue.sqlite"
 

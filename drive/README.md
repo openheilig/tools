@@ -27,6 +27,9 @@ or the canonical tools path. They run `doctor harness` offline, accept an
 explicit `SACRED_INSTALL`, and refuse a different `SACRED_PORT`. Use fresh
 capture labels. Missing or invalid comparison frames fail `session.sh`.
 The doctor checks checkout ownership, not authority to launch retail.
+Fresh labelled captures go under `evidence/runs/captures/`; debugger and
+parity logs use unique directories under `evidence/runs/harness/`. Never
+reuse a label or use `tmp/` as a destination for durable results.
 The retail scripts also refuse a paused launch gate. `shot.sh` rejects the
 legacy fixed-output observer; see [private shim staging](../shim/README.md#building)
 and the [non-retail GLX control](../live/README.md).
@@ -430,7 +433,7 @@ is added. Live input uses the existing SDL event and polled-state path.
 ```sh
 python3 drive/native_route.py \
   --install /path/to/owned/lgp-install --preload-dir /path/to/donotpublish/tmp/oracle-bin \
-  --output /path/to/donotpublish/tmp/unique-live-run \
+  --output /path/to/donotpublish/evidence/runs/unique-live-run \
   --input-file /path/to/private/paused-prefix.txt \
   --shots 19100,20400,25250,30800 --duration 180 \
   --profile-source /path/to/private/previous-run/home \
@@ -487,7 +490,7 @@ consume a scene entry. Manifest schema2, run, request, sample and state must
 agree; a route sample cannot fall back to historical bridge mode.
 
 Offline build41 qualification is recorded in
-`donotpublish/tmp/milestone-0.0.1-qualification/reverse/consolidated-offline-preflight-41.json`:
+`donotpublish/evidence/milestone-0.0.1-qualification/reverse/consolidated-offline-preflight-41.json`:
 97 authored transport tests,407 compiled detour cases and471 nonoverlapping
 source patch spans. New copied damage/generation/save operands and conditional
 appearance/recovery inputs remain runtime-unexercised. The immutable bridge12

@@ -38,7 +38,7 @@ SCHEMA = Path(__file__).with_suffix('.sql').read_text() + Path(links.__file__).w
 LGP = '8784ae11f876d1c7aeb2f9afeb4d721c8c6ac0c1788ac71b5d817095812528a4'
 KEYWORDS = '060239e903092f16068b9911fd8814c970c815df75a5fd69191aed2a2431fffe'
 BASE = Path(__file__).resolve().parents[4]
-WORK = BASE/'tmp/workflow-reference-20261016'
+WORK = BASE/'evidence/workflow-reference-20261016'
 HOOKS = ('Trigger','OnEnter','OnSetUp','OnExit','OnLose')
 
 
@@ -83,6 +83,11 @@ class Inputs:
         self.traces.close()
 
     def register(self,path):
+        # Historical signed receipts retain their original relative names.
+        if path.is_relative_to(BASE/'tmp'):
+            dest = BASE/'evidence'/path.relative_to(BASE/'tmp')
+            require(path.resolve()==dest, 'unexpected historical source redirect')
+            path=dest
         if path not in self.files:
             if path.name.endswith('-trace.jsonl'):
                 acquire(self.traces, path)

@@ -104,7 +104,7 @@ def restore(manifest_path, cache_root, evidence_root=None):
     require(cache_root.absolute() == cache_root.resolve(), 'noncanonical cache root')
     cache_root = cache_root.resolve()
     allowed = (evidence_root.resolve(strict=True) if evidence_root is not None
-               else Path(__file__).resolve().parents[4] / 'tmp/workflow-reference-20261016')
+               else Path(__file__).resolve().parents[4] / 'evidence/workflow-reference-20261016')
     require(allowed.is_dir() and cache_root.is_relative_to(allowed) and cache_root != allowed,
             'cache must stay inside the declared evidence root')
     destination = cache_root / unit
@@ -176,8 +176,8 @@ def restore_original(manifest_path, cache_root, evidence_root=None):
     manifest = load_manifest(manifest_path)
     original = Path(manifest['original_path'])
     workspace = Path(__file__).resolve().parents[4]
-    allowed = (workspace / 'tmp/workflow-reference-20261016',
-               workspace / 'tmp/milestone-0.0.1-qualification/reverse')
+    allowed = (workspace / 'evidence/workflow-reference-20261016',
+               workspace / 'evidence/milestone-0.0.1-qualification/reverse')
     if evidence_root is not None:
         allowed = (evidence_root.resolve(strict=True),)
         require(allowed[0].is_dir(), 'evidence root must be a directory')

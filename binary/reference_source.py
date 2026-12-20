@@ -464,7 +464,7 @@ def _both_edges(c, build, address, limit):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", default="tmp/workflow-reference-20261016/native.sqlite")
+    parser.add_argument("--db", default="evidence/workflow-reference-20261016/native.sqlite")
     commands = parser.add_subparsers(dest="command", required=True)
     build = commands.add_parser("build")
     build.add_argument("--corpus-root", required=True)

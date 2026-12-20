@@ -14,10 +14,10 @@ from retail_evidence import bank,track
 
 PLUS='plus-internacional-2023'
 ROOT=Path(__file__).resolve().parents[4]
-WORK=ROOT/'tmp/workflow-reference-20261016'
+WORK=ROOT/'evidence/workflow-reference-20261016'
 ARCHIVE=WORK/'plus-compare.NXVFsMhw/comparison.json'
-CAPTURE=ROOT/'tmp/c0c1-native-audio.iSknyv/audio.wav'
-PCM=ROOT/'tmp/c0c1-native-pipewire.dpnHCq/native.pcm'
+CAPTURE=ROOT/'evidence/c0c1-native-audio.iSknyv/audio.wav'
+PCM=ROOT/'evidence/c0c1-native-pipewire.dpnHCq/native.pcm'
 
 
 def sha(path):

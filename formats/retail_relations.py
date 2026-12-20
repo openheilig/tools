@@ -287,7 +287,7 @@ def texture_probe(key,seeds,buckets):
 
 
 def replay_textures(db,inputs):
-    run=Path(__file__).resolve().parents[4]/'tmp/global-order-20260907/asset-glue-20260921'
+    run=Path(__file__).resolve().parents[4]/'evidence/global-order-20260907/asset-glue-20260921'
     for name,digest in SNAPSHOT.items():
         if inputs.register(run/name)[2]!=digest:
             raise ValueError('retail texture snapshot changed: '+name)

@@ -20,9 +20,11 @@ from restore_cold_unit import STORE, require, require_space, require_storage
 from restore_gpu_trace import verify
 
 ROOT = Path(__file__).resolve().parents[4]
-REVERSE = ROOT / 'tmp/milestone-0.0.1-qualification/reverse'
+REVERSE = ROOT / 'evidence/milestone-0.0.1-qualification/reverse'
 INDEX = ROOT / 'audit/qualification-cold.json'
 TRACE = re.compile(r'RE[123]/[A-Za-z0-9][A-Za-z0-9._-]*/(?:cursor|gameplay|font|navigation)-trace\.jsonl')
+ALIAS = re.compile(r'integrated-preloads-\d+/source/[\w-]+/[0-9a-f]{12}-(?:cursor|gameplay|font|navigation)-trace\.jsonl')
+ALIAS_INDEX = ROOT / 'audit/layout-qZGRMjWC/trace-aliases.json'
 
 
 def load():
@@ -31,6 +33,14 @@ def load():
     require(hashlib.sha256(raw).hexdigest() == 'eb22b95320eee10b57b46ac3c8172ee84bdff5ec1791cbd36284b9bc4d193081',
             'unreviewed qualification index')
     data = json.loads(raw)
+    aliases = ALIAS_INDEX.read_bytes()
+    require(hashlib.sha256(aliases).hexdigest() == 'abf8362d940990adde19c9fe3f2da0e4c675624cdc93b0ce09fbc4b47253fffe',
+            'unreviewed duplicate-trace index')
+    for key, alias in json.loads(aliases).items():
+        source = data['files'][alias['source']]
+        require(ALIAS.fullmatch(key) and source['sha256'] == alias['sha256'] and key not in data['files'],
+                'invalid trace alias')
+        data['files'][key] = dict(source, mode=alias['mode'], mtime_ns=alias['mtime_ns'])
     path = Path(data['archive'])
     require(path.is_relative_to(STORE) and '..' not in path.parts and path.name == 'qualification.zst',
             'untrusted archive location')
@@ -72,7 +82,7 @@ def storage(root, data):
 
 
 def restore(root, data, key):
-    require(TRACE.fullmatch(key) and data['schema'] == 1 and key in data['files'], 'unknown trace')
+    require((TRACE.fullmatch(key) or ALIAS.fullmatch(key)) and data['schema'] == 1 and key in data['files'], 'unknown trace')
     path = root / key
     require(path.resolve() == path and path.parent.is_dir() and not path.is_symlink(), 'unsafe destination')
     row = data['files'][key]
@@ -119,7 +129,7 @@ def restore(root, data, key):
 
 @contextmanager
 def locked(root, key):
-    require(TRACE.fullmatch(key), 'invalid trace key')
+    require(TRACE.fullmatch(key) or ALIAS.fullmatch(key), 'invalid trace key')
     parent = (root / key).parent
     require(parent.resolve() == parent, 'linked trace parent')
     fd = os.open(parent, lifecycle.DIR)
@@ -199,7 +209,7 @@ def borrow(root, data, key):
 
 
 def acquire(stack, path):
-    if path.is_relative_to(REVERSE) and TRACE.fullmatch(str(path.relative_to(REVERSE))) and INDEX.exists():
+    if path.is_relative_to(REVERSE) and INDEX.exists():
         data = load()
         key = str(path.relative_to(REVERSE))
         if key in data['files']:
@@ -238,6 +248,10 @@ def main():
         return 0
     require(args.command, 'missing offline reader command')
     with ExitStack() as stack:
+        from cold_assets import graphics, graphics_index
+        runs = graphics_index()
+        for name in sorted(set(args.names) & runs.keys()):
+            stack.enter_context(graphics(name))
         for key in keys:
             stack.enter_context(borrow(REVERSE, data, key))
         return subprocess.run(args.command).returncode

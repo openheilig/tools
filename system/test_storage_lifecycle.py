@@ -15,13 +15,13 @@ import restore_cold_unit as units
 
 class StorageTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=cold.ROOT/'tmp/workflow-reference-20261016')
+        self.tmp = tempfile.TemporaryDirectory(dir=cold.ROOT/'evidence/workflow-reference-20261016')
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.source = self.root/'references/video.mkv'
         self.source.parent.mkdir()
         self.source.write_bytes(b'authored media')
-        (self.root/'tmp/workflow-reference-20261016').mkdir(parents=True)
+        (self.root/'evidence/workflow-reference-20261016').mkdir(parents=True)
         override = patch.multiple(cold, ROOT=self.root, STORE=self.root/'archive')
         override.start()
         self.addCleanup(override.stop)
@@ -112,7 +112,7 @@ class StorageTests(unittest.TestCase):
         self.assertTrue(all(p.stat().st_mtime_ns==stamp for p,stamp in frames.items()))
 
     def test_legacy_capture_guard_without_launch(self):
-        drive = self.root/'tmp/m001-oracle/tools/drive'
+        drive = self.root/'work/m001-oracle/tools/drive'
         drive.mkdir(parents=True)
         script = Path(__file__).resolve().parents[1]/'drive/capture_output.sh'
         profile = self.root/'fixture'
@@ -130,4 +130,4 @@ class StorageTests(unittest.TestCase):
         self.assertNotEqual(capture('a','1,2'),0)
         self.assertEqual((profile/'save').read_text(),'fixture')
         self.assertEqual((profile/'debug.log').read_text(),'prior')
-        self.assertEqual((self.root/'tmp/workflow-reference-20261016/a/home/.lgp/sacred/save').read_text(),'updated')
+        self.assertEqual((self.root/'evidence/runs/captures/a/home/.lgp/sacred/save').read_text(),'updated')

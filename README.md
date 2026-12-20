@@ -10,9 +10,9 @@ recovery tools can run without launching the game. No game data is bundled.
 
 **Private workspace, 2026-12-20:** Run `./doctor graft` at the workspace
 root for live [file coverage](binary/README.md#local-source-graph).
-The three integrations have 1,538 indexed files, including metadata.
-Only 197 of the 219 tools files are structural code; the other 22 are
-covered by the research graph. The [evidence refresh](binary/README.md#evidence-inventory-maintenance)
+The totals include documentation, screenshots and metadata. Of the 219
+tools files, 197 are structural code and the research graph covers the
+other 22. The [evidence refresh](binary/README.md#evidence-inventory-maintenance)
 records a separate dated count in the dashboard and relations database.
 
 This checkout also holds private operational tooling. Check the

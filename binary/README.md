@@ -168,6 +168,18 @@ for all three repositories' documents, evidence rows, SQL declarations, include
 entries, Godot UID owners and selected metadata. Configuration values and image
 payloads are not indexed. Use `research_coverage` for classification and drift.
 
+`research_resolution` shows why a source or native citation was classified.
+`workspace resolution source --status ambiguous` lists candidate paths;
+`workspace resolution citation --status unresolved` lists addresses without
+an established type. Run these from the sibling `graft-gdscript` checkout
+with `./workspace`. `./doctor graft --refresh` updates the snapshot.
+
+Function-owner matches and address types are separate. A verified data
+range does not identify a variable. Inferred strings and unique filenames
+are not verified bindings. Historical paths and NAS receipts are not proof
+of present availability. Only the private operational allowlist is added to
+the repository inventory; no ignore rules are relaxed.
+
 ## Private retention reporting
 
 Normal doctor and startup report the last `donotpublish/audit/retention.json`

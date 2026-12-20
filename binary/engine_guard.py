@@ -230,13 +230,17 @@ def research_report():
         docs = fresh['research']
         counts = report['coverage']['documents']
         inventory = report['coverage']['inventory']
-        current = (not any(fresh[group][k] for group in ('research', 'supplement')
+        resolution = report['coverage']['resolution']
+        current = (not any(fresh[group][k] for group in ('research', 'supplement', 'resolution_inputs')
                            for k in ('added', 'removed', 'changed'))
+                   and not fresh['locations_changed']
                    and fresh['sqlite_input'] == 'current'
                    and all(v == 'current' for v in fresh['wiring_inputs'].values()))
         print(f"Graft research: {'fresh' if current else 'stale'}; "
               f"{docs['current']} current documents ({counts}); SQLite: {fresh['sqlite_input']}")
         print(f"Graft inventory: {inventory['classified']} classified; {inventory['categories']}")
+        print(f"Resolution: {inventory['private_documents']} private documents; "
+              f"citation types {resolution['address_types']}; sources {resolution['source']}")
         return current
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f'Graft research: unavailable ({error})')

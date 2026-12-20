@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REF = ROOT.parents[1] / 'evidence/workflow-reference-20261016'
 DB = REF / 'native.sqlite'
 EFFECTIVE = REF / 'full-oracle-source-20261019T065524246Z/effective-source-final/effective.sqlite'
-HISTORY = ROOT / 'research/coverage-history.json'
+HISTORY = ROOT / 'research/progress/coverage-history.json'
 SYSTEMS = 'world movement combat characters arts items ai campaigns npcs mounts saves rendering audio ui'.split()
 KINDS = 'field constant format opcode state correspondence'.split()
 BUILD = 'linux1002'
@@ -133,13 +133,15 @@ def primary_claims(claims):
 
 
 def inventory():
-    semantics = json.loads((ROOT / 'research/engine/semantics.json').read_text())
-    require(set(semantics['assessments']) == {p.name for p in (ROOT / 'research/engine').glob('assessments-*.json')},
+    assessments = ROOT / 'research/assessments'
+    domains = assessments / 'domains'
+    semantics = json.loads((assessments / 'semantics.json').read_text())
+    require(set(semantics['assessments']) == {p.name for p in domains.glob('assessments-*.json')},
             'missing or unregistered assessment file')
     claims = [(int(r['address'], 16), 'semantics.json', r) for r in semantics['records']]
     for family in semantics.get('assessments', []):
-        path = ROOT / 'research/engine' / family
-        require(path.parent == ROOT / 'research/engine' and path.name.startswith('assessments-'), 'invalid assessment source')
+        path = domains / family
+        require(path.parent == domains and path.name.startswith('assessments-'), 'invalid assessment source')
         additions = json.loads(path.read_text())['records']
         require(all(r['locator'].strip() for r in additions), f'missing evidence locator: {family}')
         semantics['records'].extend(additions)
@@ -427,8 +429,8 @@ def dashboard(entries):
              'These are **documented lower bounds**, not estimates of game completion. '
              'Supported counts include inferred assessments. Reviewed counts are separate. '
              'A dash means no denominator. Unmapped owners stay in the global total.', '',
-             '[Semantic evidence](engine/semantics.json) · [Method](engine/progress-method.md) · '
-             '[Behaviour catalogue](../engine/docs/behaviours.json) · [History](coverage-history.json)', '',
+             '[Semantic evidence](assessments/semantics.json) · [Method](engine/progress-method.md) · '
+             '[Behaviour catalogue](../engine/docs/behaviours.json) · [History](progress/coverage-history.json)', '',
              '| Threshold | Supported / inventory | Reviewed | Native bytes / inventory | Reviewed bytes |',
              '|---|---:|---:|---:|---:|']
 
@@ -479,7 +481,7 @@ def dashboard(entries):
                   'Each owner contributes its bytes once. Branch assessments by scope, including overlapping studies: '
                   + describe(c['branches']) + '.',
                   '', f"Of {c['exact']} eligible exact-start candidates, {c['pending']} await triage. "
-                  f"[Citation review](engine/citation-review.tsv) withheld credit for {c['withheld']} ambiguous or negative leads. "
+                  f"[Citation review](assessments/citation-review.tsv) withheld credit for {c['withheld']} ambiguous or negative leads. "
                   'Interior references alone do not qualify.',
                   '', 'Inferred finding categories (one per log entry): ' + describe(c['conclusions']) + '.',
                   '', '<details><summary>Source families, research units and overlapping signals</summary>', '',
@@ -557,7 +559,7 @@ def dashboard(entries):
 def check_dashboard(entries):
     directory = HISTORY.parent
     require(entries, 'missing coverage history')
-    require(dashboard(entries) in (directory / 'progress.md').read_text(), 'dashboard is stale')
+    require(dashboard(entries) in (directory.parent / 'progress.md').read_text(), 'dashboard is stale')
     require(entries[-1]['digest'][:12] in (directory / 'progress.svg').read_text(), 'SVG is stale')
     require(entries[-1]['digest'].encode() in (directory / 'progress.png').read_bytes(), 'PNG is stale')
 

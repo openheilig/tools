@@ -10,7 +10,7 @@ Keep dated measurements, local receipts and repeatable binary checks separate:
   tool, so the census stays a dated snapshot.
 * LOCAL — read the retained recovery receipt and current work queue when
   present. The queue counts work units, not comparable amounts of gameplay.
-* LIVE — what the cheap oracles in this directory produce right now against
+* LIVE — what the cheap oracles in ../binary produce right now against
   the binary: .eh_frame frames (ehframe_funcs.py), vtable classes/slots
   (vtables.py), assert-string names (assert_names.py). Reported with the
   binary's sha256 and the run date, compared against the snapshot where the
@@ -27,7 +27,7 @@ Usage:
 --check exits 1 when a live oracle disagrees with its recorded expectation,
 for use after tool or binary changes.
 
-Also renders research/progress.png (+ .svg) from the same snapshot numbers
+Also renders research/progress/progress.png (+ .svg) from the same snapshot numbers
 when matplotlib is available; the markdown embeds the PNG at the top.
 """
 import argparse
@@ -132,7 +132,7 @@ def sha256_of(path):
 
 def run_tool(script, binary):
     proc = subprocess.run(
-        [sys.executable, str(HERE / script), str(binary)],
+        [sys.executable, str(HERE.parent / "binary" / script), str(binary)],
         capture_output=True, text=True, timeout=300,
     )
     if proc.returncode != 0:
@@ -390,7 +390,7 @@ def render(live, drift, history, binary_path, metrics, chart):
       f"The {ident['identified_pct']}% figure measures recovered Linux callable identities in August, not overall progress.")
     a("")
     if chart:
-        a("![Recovery, script coverage, playable reach and retail comparisons](progress.png)")
+        a("![Recovery, script coverage, playable reach and retail comparisons](progress/progress.png)")
         a("")
     n = metrics["total"]
     bodies = metrics["nonempty"]
@@ -581,14 +581,14 @@ def render(live, drift, history, binary_path, metrics, chart):
               f"{fmt(lv.get('ehframe_frames','?'))} | {fmt(lv.get('vtable_classes','?'))} | "
               f"{fmt(lv.get('assert_names','?'))} | {'none' if not e.get('drift') else str(len(e['drift']))+' finding(s)'} |")
         a("")
-        a("Full history: [`progress-history.json`](progress-history.json).")
+        a("Full history: [`progress-history.json`](progress/progress-history.json).")
         a("")
 
     a("---")
     a("*Provenance: snapshot from `research/engine/decompilation-coverage.md` (2026-08-15)")
     a("and `decompilation-corpus.md` (2026-08-29, audit 2026-10-12); live oracles")
     a("`tools/binary/ehframe_funcs.py`, `vtables.py`, `assert_names.py`. Regenerate with")
-    a("`python3 tools/binary/progress_report.py`. Chart: `research/progress.png`"
+    a("`python3 tools/progress/progress_report.py`. Chart: `research/progress/progress.png`"
       " (+ `.svg`, vector).*")
     return "\n".join(lines) + "\n"
 
@@ -602,8 +602,8 @@ def main():
                     help=f"retail Linux binary (default: {DEFAULT_BINARY})")
     ap.add_argument("--out", type=Path, default=ROOT / "research" / "progress.md",
                     help="markdown dashboard output (default: research/progress.md)")
-    ap.add_argument("--history", type=Path, default=ROOT / "research" / "progress-history.json",
-                    help="history JSON (default: research/progress-history.json)")
+    ap.add_argument("--history", type=Path, default=ROOT / "research/progress/progress-history.json",
+                    help="history JSON (default: research/progress/progress-history.json)")
     ap.add_argument("--no-history", action="store_true", help="do not read or write history")
     ap.add_argument("--check", action="store_true",
                     help="measure and compare against recorded expectations; exit 1 on drift; write nothing")
@@ -630,7 +630,8 @@ def main():
         return 0
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    note = render_chart(args.out.parent / "progress.png", args.out.parent / "progress.svg", metrics)
+    charts = args.out.parent / "progress"
+    note = render_chart(charts / "progress.png", charts / "progress.svg", metrics)
     history = [] if args.no_history else (
         append_history(args.history, live, drift) if live else load_history(args.history))
     args.out.write_text(render(live, drift, history, args.binary, metrics, not note))
@@ -638,7 +639,7 @@ def main():
     if note:
         print(f"note: {note}", file=sys.stderr)
     else:
-        print(f"wrote {args.out.parent / 'progress.png'} (+ .svg)")
+        print(f"wrote {charts / 'progress.png'} (+ .svg)")
     if live and drift:
         print(f"warning: {len(drift)} drift finding(s) — see the dashboard", file=sys.stderr)
     return 0

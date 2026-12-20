@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-BINARY = Path(__file__).resolve().parents[1]
+WORKSPACE = Path(__file__).resolve().parents[1]
 DEV = 'integration/engine-4.8'
 BACKUP = 'refs/backup/engine-20261219/'
 
@@ -45,18 +45,18 @@ class EngineGuardTests(unittest.TestCase):
         self.assertEqual((self.private / 'tmp/original/save').read_text(), 'keep')
 
     def test_stale_evidence_blocks_doctor(self):
-        self.guard.with_name('evidence_progress.stale').touch()
+        self.progress.with_suffix('.stale').touch()
         self.doctor('progress', ok=False)
         self.doctor(ok=False)
 
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(dir=BINARY.parents[3] / 'tmp', prefix='guard-test-')
+        tmp = tempfile.TemporaryDirectory(dir=WORKSPACE.parents[3] / 'tmp', prefix='guard-test-')
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / 'workspace with spaces'
         self.private = self.root / 'donotpublish'
         (self.private / 'tmp').mkdir(parents=True)
         oracle = self.private / 'work/m001-oracle'
-        binary = oracle / 'tools/binary'
+        workspace = oracle / 'tools/workspace'
         oracle.mkdir(parents=True)
         (self.private / 'analysis/vendor').mkdir(parents=True)
         self.env = dict(PATH=os.environ['PATH'], HOME=tmp.name, GIT_CONFIG_NOSYSTEM='1',
@@ -65,8 +65,8 @@ class EngineGuardTests(unittest.TestCase):
         self.public = self.root / 'engine'
         self.dev = oracle / 'engine'
         self.upstream = self.root / 'upstream.git'
-        self.guard = binary / 'engine_guard.py'
-        self.launcher = binary / 'openheilig-main.sh'
+        self.guard = workspace / 'engine_guard.py'
+        self.launcher = workspace / 'openheilig-main.sh'
         for name, file in [('research', 'formats/example.md'), ('tools', 'binary/example.py')]:
             public = self.root / name
             dev = oracle / name
@@ -86,16 +86,19 @@ class EngineGuardTests(unittest.TestCase):
             for state in ('main', 'candidate'):
                 self.git(dev, 'update-ref', f'refs/backup/{name}-20261219/{state}-working-state', 'HEAD')
         # The disposable checkout exercises branch policy without an owned corpus.
-        (binary / 'evidence_progress.py').write_text(
+        workspace.mkdir()
+        self.progress = workspace.parent / 'progress/evidence_progress.py'
+        self.progress.parent.mkdir()
+        self.progress.write_text(
             "import sys\nfrom pathlib import Path\n"
             "sys.exit(sys.argv[1:] != ['check'] or Path(__file__).with_suffix('.stale').exists())\n")
-        shutil.copy2(BINARY / 'retention.py', binary)
-        system = binary.parent / 'system'
+        shutil.copy2(WORKSPACE / 'retention.py', workspace)
+        system = workspace.parent / 'system'
         system.mkdir()
-        shutil.copy2(BINARY.parent / 'system/restore_cold_unit.py', system)
+        shutil.copy2(WORKSPACE.parent / 'system/restore_cold_unit.py', system)
         for path in (self.guard, self.launcher):
-            shutil.copy2(BINARY / path.name, path)
-        self.git(oracle / 'tools', 'add', 'binary', 'system')
+            shutil.copy2(WORKSPACE / path.name, path)
+        self.git(oracle / 'tools', 'add', 'workspace', 'progress', 'system')
         self.record(oracle / 'tools', 'private guard')
         (self.root / 'tools/.git/info/exclude').write_text('/vendor')
         (self.private / 'analysis/tools').symlink_to('../../tools')
@@ -139,7 +142,7 @@ class EngineGuardTests(unittest.TestCase):
             self.assertEqual(Path(patch.decode().strip()).name, name + '.patch')
         self.assertEqual((self.private / 'analysis/tools').resolve(), self.guard.parents[1])
         self.assertEqual((self.private / 'analysis/formats').resolve(), self.private / 'work/m001-oracle/research/formats')
-        self.doctor('--repo', 'tools', 'review', 'binary/engine_guard.py', ok=False)
+        self.doctor('--repo', 'tools', 'review', 'workspace/engine_guard.py', ok=False)
         self.doctor('--repo', 'research', 'review', 'log/autoresearch-results.tsv', ok=False)
 
     def test_only_integration_checkout_can_commit(self):
@@ -279,6 +282,17 @@ class EngineGuardTests(unittest.TestCase):
         self.assertEqual((target / 'main.gd').read_text(), 'extends Control\n')
         self.assertFalse((target / 'draft.md').exists())
         self.assertEqual(self.git(target, 'rev-list', '--count', 'HEAD'), '1')
+
+    def test_grouped_check_review_does_not_admit_fixtures_or_probes(self):
+        group = self.dev / 'checks/ui'
+        group.mkdir(parents=True)
+        for name in ('panel_check.gd', 'panel_fixture.gd', 'panel_probe.gd'):
+            (group / name).write_text('extends Node\n')
+        self.git(self.dev, 'add', 'checks')
+        self.record(self.dev, 'grouped checks')
+        self.assertIn(b'checks/ui/panel_check.gd', self.doctor('review', 'checks/ui/panel_check.gd'))
+        for name in ('panel_fixture.gd', 'panel_probe.gd'):
+            self.doctor('review', 'checks/ui/' + name, ok=False)
 
     def test_unsafe_exports_are_refused_before_review(self):
         for bad in ['../main.gd', '.', ':(glob)**', 'draft.md', 'save.pax', 'private.sqlite', 'world']:

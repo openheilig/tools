@@ -31,10 +31,10 @@ its handlers.
 | `identity_join.py` | Merge every recovered identity for one binary (assert names, RTTI methods, IDA names, doc-derived roles) into one annotated `names.tsv`. |
 | `reference_source.py` | Private SQLite build/binary/address index, exact function-owned source quotes, availability labels, supplement variants and bounded lexical/graph navigation; never semantic admission. |
 | `godot_lsp.py` | Stdio bridge to the private recovery-mode Godot editor language server; no gameplay. |
-| `workflow_capabilities.py` | Cached installed/mapped/usable facts; explicit local-metadata refresh only, no installations or model/game probes. |
-| `openheilig-main.sh` | Optional single-session project profile. Inherits model selection; no global settings save. |
+| `workspace/workflow_capabilities.py` | Cached installed/mapped/usable facts; explicit local-metadata refresh only, no installations or model/game probes. |
+| `workspace/openheilig-main.sh` | Optional single-session project profile. Inherits model selection; no global settings save. |
 | `decompile_audit.py` | Audit text availability and diagnostics in a supplied corpus, not the correctness of the pseudocode. |
-| [`progress_report.py`](progress_report.py) | Render the research dashboard or check the recorded Linux expectations without writing a report. |
+| [`progress_report.py`](../progress/progress_report.py) | Render the research dashboard or check the recorded Linux expectations without writing a report. |
 
 Three of these are deliberately redundant: `opcodes.py` names an opcode from
 the handler it dispatches to, `opsem.py` from what the shipped scripts do with
@@ -82,7 +82,7 @@ Ignored caches and machines' private evidence do not form the baseline.
   incorporating that tip is allowed. Re-run doctor before further work.
   Never overwrite unexpected public changes or update the baseline to hide
   them. Preserve them separately and reconcile against the saved snapshot.
-- `work/m001-oracle/tools/binary/engine_guard.py install` from `donotpublish`
+- `work/m001-oracle/tools/workspace/engine_guard.py install` from `donotpublish`
   installs missing local hooks and links. It refuses unrelated hooks or
   link targets. The engine's shared hooks protect branch refs and reject
   pushes, including tags and renamed refs. They are local accident prevention,
@@ -224,8 +224,8 @@ From the integrated tools checkout, refresh in this order:
 
 ```sh
 ~/Projects/graft-gdscript/workspace build
-python3 -B binary/evidence_progress.py sync --graft
-python3 -B binary/progress_report.py
+python3 -B progress/evidence_progress.py sync --graft
+python3 -B progress/progress_report.py
 ../../../../doctor graft --refresh
 ../../../../doctor progress
 ```
@@ -239,13 +239,15 @@ rebuild once more after rendering. Never replace the native index with a
 bare corpus build. Normal doctor and startup verify the evidence, history
 and chart snapshot IDs. Harness preflight remains independent of those gates.
 
-The two versioned inputs are `research/engine/semantics.json` and
-`engine/docs/behaviours.json`. Increment the corresponding version when changing
+The two versioned inputs are `research/assessments/semantics.json` and
+`engine/docs/behaviours.json`. The semantic registry lists filenames relative to
+`research/assessments/domains/`; citation decisions live in
+`research/assessments/citation-review.tsv`. Increment the corresponding version when changing
 the cohort (including subsystem assignments); evidence changes alone make a new
-snapshot. Keep `research/coverage-history.json` in version control. Repeating an
+snapshot. Keep `research/progress/coverage-history.json` in version control. Repeating an
 unchanged sync adds nothing.
 
-`python3 -B binary/evidence_progress.py gaps` lists missing links, known
+`python3 -B progress/evidence_progress.py gaps` lists missing links, known
 differences, functional behaviours without regression links and unresolved
 owners by linked behaviour count. Link count is potential impact, not proof
 of a blocker. Query `progress_owner` by build/address against `functions`
@@ -256,7 +258,7 @@ finding candidate, never semantic credit. `progress_context` stores queue
 evidence and repeat scenarios separately from qualified observations.
 `progress_topic` indexes examples, not exhaustive counts.
 
-`python3 -B binary/evidence_progress.py corpus` lists the research inputs
+`python3 -B progress/evidence_progress.py corpus` lists the research inputs
 and their unit counts. Use `corpus --finding 1499` for a finding or
 `corpus --owner 0x08283856` for candidate source references. In the private
 index, join `progress_document` to `progress_unit` by path and to
@@ -288,7 +290,7 @@ not average them into an overall score.
   omits queue counts. Campaign reach and the four opening pairs are dated
   evidence from the engine status, not refreshed gameplay tests.
 
-- `SNAPSHOT` in [progress_report.py](progress_report.py) records the
+- `SNAPSHOT` in [progress_report.py](../progress/progress_report.py) records the
   [August 15 identity census](https://github.com/openheilig/research/blob/main/engine/decompilation-coverage.md)
   and [August 29 corpus measurements, audited October 12](https://github.com/openheilig/research/blob/main/engine/decompilation-corpus.md).
   The 2,413 identified addresses out of 13,716 callables (17.6%) measure
@@ -307,23 +309,23 @@ charts or history. `--check` exits 1 on a missing file or drift, including a
 hash mismatch.
 
 ```sh
-python3 -B binary/progress_report.py --binary /path/to/owned/sacred --check
+python3 -B progress/progress_report.py --binary /path/to/owned/sacred --check
 ```
 
 For a private preview, use an existing output directory and disable history:
 
 ```sh
-python3 -B binary/progress_report.py --binary /path/to/owned/sacred \
+python3 -B progress/progress_report.py --binary /path/to/owned/sacred \
   --out /path/to/scratch/progress.md --no-history
 ```
 
 Without `--check`, a missing binary produces a snapshot-only report and
 drift is a warning, not a failing exit. The generation date is not a new
 census date. With Matplotlib, the generator also writes snapshot charts
-`progress.png` and `progress.svg` beside the Markdown. Without it, the report
+`progress/progress.png` and `progress/progress.svg` under the Markdown’s directory. Without it, the report
 omits the image rather than embedding a stale chart.
 
-The defaults target `progress.md` and `progress-history.json` in a sibling
+The defaults target `progress.md` and `progress/progress-history.json` in a sibling
 `research/` checkout. `--out` **does not redirect history**. Unless disabled,
 history is read even in snapshot-only mode; a measured run writes it, replacing
 any entry with the same date and SHA-256. Use `--history PATH` to redirect it.
@@ -334,11 +336,11 @@ relative path. Review generated content before sharing.
 
 - `godot_lsp.py` bridges stdio to a loopback recovery-mode editor, not a
   gameplay session. Supply the project and runtime directories explicitly.
-- `openheilig-main.sh WORKSPACE PROFILE [OMP_ARGS...]` starts `omp` only
+- `workspace/openheilig-main.sh WORKSPACE PROFILE [OMP_ARGS...]` starts `omp` only
   when called explicitly. Relative profile paths resolve from `WORKSPACE`.
-- `phase_workflow.py --workspace ROOT --state WORKLIST` validates packet
+- `workspace/phase_workflow.py --workspace ROOT --state WORKLIST` validates packet
   order and acceptance evidence without granting launch authority.
-- `workflow_capabilities.py --out CACHE` reads a local cache. Add
+- `workspace/workflow_capabilities.py --out CACHE` reads a local cache. Add
   `--refresh --session-observations OBSERVATIONS` to refresh it using tool
   version probes and existing proof hashes. Relative proof paths resolve
   from the observations file's directory.

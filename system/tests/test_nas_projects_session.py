@@ -10,7 +10,7 @@ import importlib.util
 import contextlib
 import io
 
-HELPER = Path(__file__).with_name('nas_projects_session.py')
+HELPER = Path(__file__).resolve().parents[1] / 'nas_projects_session.py'
 BUS_NAME = 'org.freedesktop.secrets'
 COLLECTION = '/org/freedesktop/secrets/collection/login'
 ROOT = '/org/freedesktop/secrets'

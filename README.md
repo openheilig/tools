@@ -55,7 +55,7 @@ authorize or qualify their execution.
 - [Native owners](binary/README.md#private-relations): binary SHA, address and variant. Use this for the NPCstate branch and its helpers.
 - [Retail catalogue](formats/README.md#offline-retail-catalogue): build, tree, file and offset. Use this for the Dwarf quest's named calls; it cannot tell which operand the port rejected.
 - [Engine result](../engine/docs/development-status.md): the integrated Godot 4.8 check now exercises the pirate stable through the Quest 37 reload. The 4.7.2 refusal is historical.
-- Run the [dashboard generator](binary/progress_report.py) on `integration/tools`; it writes to `integration/research`, never the frozen public checkout. Its live measurements do not grade quest execution.
+- Run the [dashboard generator](progress/progress_report.py) on `integration/tools`; it writes to `integration/research`, never the frozen public checkout. Its live measurements do not grade quest execution.
 
 ## Role in the port
 
@@ -109,7 +109,9 @@ evidence without replacing existing files; they do not replay a trace.
 
 ```
 formats/         one parser per file format the game ships
-binary/          static recovery, corpus navigation and RE reporting
+binary/          static recovery and native corpus navigation
+progress/        research corpus classification, evidence history and dashboard
+workspace/       checkout guards, workflow helpers and retention checks
 live/            the running process, and the machine it runs on
 parity/          decoder comparisons, regression gates and findings-log validation
 drive/           front-ends that play the game and capture what it drew

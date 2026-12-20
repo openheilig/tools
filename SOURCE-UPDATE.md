@@ -54,13 +54,22 @@ research and tools checked out as sibling directories, from the tools checkout:
 export TMPDIR=/path/to/private/test-scratch
 python3 -B -m unittest discover -s binary/tests -p 'test_*.py'
 python3 -B -m unittest discover -s formats/tests -p 'test_*.py'
-python3 -B -m unittest discover -s parity -p test_log_check.py
+python3 -B -m unittest discover -s parity/tests -p test_log_check.py
 python3 -B parity/log_check.py ../research/log/autoresearch-results.tsv
 ```
 
 These selected tests use synthetic fixtures and a mocked editor, not native retail
 execution. Audio comparisons require an already-installed NumPy; no setup or
 network access is performed by these commands.
+
+In the integration checkout, run the workspace, dashboard and storage tests
+with the sibling research inputs and private scratch directories available:
+
+```sh
+python3 -B -m unittest discover -s workspace/tests
+python3 -B -m unittest discover -s progress/tests
+python3 -B -m unittest discover -s system/tests
+```
 
 Source updates are not a game release. Native reference, supported-build and
 publication acceptance remain separate from local parser/component results.

@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-CLI = Path(__file__).with_name('restore_gpu_trace.py')
+CLI = Path(__file__).resolve().parents[1] / 'restore_gpu_trace.py'
 SCRATCH = CLI.resolve().parents[4] / 'evidence/workflow-reference-20261016'
 
 

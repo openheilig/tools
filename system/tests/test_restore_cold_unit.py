@@ -10,7 +10,7 @@ import shutil
 import unittest
 import tarfile
 
-CLI = Path(__file__).with_name('restore_cold_unit.py')
+CLI = Path(__file__).resolve().parents[1] / 'restore_cold_unit.py'
 SCRATCH = CLI.resolve().parents[4] / 'evidence/workflow-reference-20261016'
 UNIT = 'sample-0001-frame-0000000001'
 

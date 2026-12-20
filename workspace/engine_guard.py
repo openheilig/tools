@@ -187,7 +187,7 @@ def check_remote(base, startup):
 
 
 # Export committed source changes, not a clone, a Git bundle, or whole directories.
-SOURCE = re.compile(r'(?:(?:world|view|formats|checks|shaders|parity|tools)/)?[A-Za-z0-9_-]+\.(?:gd(?:\.uid)?|gdshader(?:\.uid)?|gdshaderinc|glsl|tscn|tres)|project\.godot|run\.sh|tools/scenarios\.json|tools/[a-z_]+\.(?:py|sh)')
+SOURCE = re.compile(r'(?:(?:world|view|formats|checks|shaders|parity|tools)/)?[A-Za-z0-9_-]+\.(?:gd(?:\.uid)?|gdshader(?:\.uid)?|gdshaderinc|glsl|tscn|tres)|checks/[a-z_]+/[a-zA-Z0-9_]+_check\.gd(?:\.uid)?|project\.godot|run\.sh|tools/scenarios\.json|tools/[a-z_]+\.(?:py|sh)')
 PRIVATE_TEXT = re.compile(rb'(?i)donotpublish|m001-oracle|/home/|/mnt/|native\.sqlite|-----BEGIN [^\n]*PRIVATE KEY|(?:password|token|secret|api_key)\s*[:=]\s*[\x22\x27][^\x22\x27\n]+|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|AKIA[A-Z0-9]{16}')
 
 
@@ -348,7 +348,7 @@ def main():
         if result.returncode:
             print('Retention warning: inspect ./doctor retention before refreshing.', file=sys.stderr)
     if op in (None, 'startup', 'progress'):
-        result = subprocess.run([sys.executable, '-B', SCRIPT.with_name('evidence_progress.py'), 'check'],
+        result = subprocess.run([sys.executable, '-B', SCRIPT.parents[1] / 'progress/evidence_progress.py', 'check'],
                                 env=ENV, timeout=30)
         require(not result.returncode, 'evidence check failed; inspect inputs, sync and regenerate progress')
         if op == 'progress':

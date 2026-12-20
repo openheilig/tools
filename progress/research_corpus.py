@@ -9,8 +9,8 @@ import re
 import subprocess
 
 # Output files are not evidence for the next run. Keep both historical snapshots separate.
-OMIT = {'.gitignore', 'LICENSE', 'progress.md', 'progress.png', 'progress.svg',
-        'progress-history.json', 'coverage-history.json'}
+OMIT = {'.gitignore', 'LICENSE', 'progress.md', 'progress/progress.png', 'progress/progress.svg',
+        'progress/progress-history.json', 'progress/coverage-history.json'}
 LOG = 'log/autoresearch-results.tsv'
 SCHEMA = {
     'progress_document': 'path TEXT PRIMARY KEY,kind TEXT,sha256 TEXT,units INTEGER',
@@ -239,7 +239,7 @@ def document(path):
         return 'findings'
     if path.parts[0] == 'builds':
         return 'build comparison'
-    if path.name == 'citation-review.tsv' or path.suffix == '.json' and path.parts[0] == 'engine':
+    if path.parts[0] == 'assessments':
         return 'assessment registry'
     if 'generated' in path.parts:
         return 'generated catalogue'
@@ -255,7 +255,7 @@ def document(path):
 
 
 def dispositions(root):
-    with (root / 'engine/citation-review.tsv').open() as stream:
+    with (root / 'assessments/citation-review.tsv').open() as stream:
         for row in csv.DictReader(stream, delimiter=chr(9)):
             source = row['source']
             path, locator = (LOG, source) if source.isdecimal() else source.split(':')

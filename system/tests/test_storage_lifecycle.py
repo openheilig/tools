@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cold_reference as cold
 import storage_inventory as inventory
 import restore_cold_unit as units
@@ -104,7 +105,7 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(json.loads(result)['logical_delta']['family:packages'],7-(8<<20))
 
     def test_frame_budget_and_manifest(self):
-        extractor = Path(__file__).resolve().parents[1]/'drive/extract_video_frames.py'
+        extractor = Path(__file__).resolve().parents[2]/'drive/extract_video_frames.py'
         video = self.root/'authored.mkv'
         subprocess.run(['/usr/bin/ffmpeg','-loglevel','error','-f','lavfi','-i',
                         'color=red:s=64x64:r=2:d=2','-c:v','ffv1',video],check=True)
@@ -123,7 +124,7 @@ class StorageTests(unittest.TestCase):
     def test_legacy_capture_guard_without_launch(self):
         drive = self.root/'work/m001-oracle/tools/drive'
         drive.mkdir(parents=True)
-        script = Path(__file__).resolve().parents[1]/'drive/capture_output.sh'
+        script = Path(__file__).resolve().parents[2]/'drive/capture_output.sh'
         profile = self.root/'fixture'
         profile.mkdir()
         (profile/'save').write_text('fixture')

@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-BIN = Path(__file__).resolve().parents[1]
+WORKSPACE = Path(__file__).resolve().parents[1]
 
 
 class WorkflowHelpersTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class WorkflowHelpersTests(unittest.TestCase):
         self.root = Path(temporary.name)
 
     def cli(self, name, *args, env=None):
-        return subprocess.run([sys.executable, '-B', str(BIN / name), *map(str, args)],
+        return subprocess.run([sys.executable, '-B', str(WORKSPACE / name), *map(str, args)],
                               cwd=self.root, env=env, capture_output=True, text=True)
 
     def test_worklist_accepts_only_bound_evidence_inside_workspace(self):
@@ -79,7 +79,7 @@ class WorkflowHelpersTests(unittest.TestCase):
         # Exercise profile forwarding in isolation. Real Git/remote admission is
         # covered by test_engine_guard, never against the developer's checkout.
         launcher = self.root / 'openheilig-main.sh'
-        launcher.write_bytes((BIN / launcher.name).read_bytes())
+        launcher.write_bytes((WORKSPACE / launcher.name).read_bytes())
         (self.root / 'engine_guard.py').write_text('import sys; assert sys.argv[1:] == ["startup"]')
         command = ['/bin/sh', str(launcher), str(workspace), profile.name, 'two words']
         result = subprocess.run(command, cwd=self.root, env=dict(os.environ, PATH=str(self.root)),

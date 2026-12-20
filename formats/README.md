@@ -257,8 +257,24 @@ exact original path, mode, modification time and SHA-256. An interruption
 retains a resumable partial frame. The reader prefers the local compressed
 replica `audit/qualification-cold.zst` and requires mounted NAS Projects if
 both the trace and the replica are absent. No missing run can be
-substituted, replayed or inferred. To restore or verify an individual
-indexed file from the integrated tools directory:
+substituted, replayed or inferred. The compressed archive is canonical.
+The catalogue releases its expansions after the final stability check or
+on failure. Other `Inputs` users must call `close()` in `finally`.
+
+Frozen scripts are not edited. Run offline path-based readers through the
+scoped launcher, selecting each indexed run or file they need. The command
+starts only after restoration. Example from the integrated tools directory:
+
+```sh
+/usr/bin/python3 -B system/qualification_cold.py RE3/arrival126-01 --exec \
+    /usr/bin/python3 -B ../../milestone-0.0.1-qualification/reverse/analyze_126.py \
+    ../../milestone-0.0.1-qualification/reverse/RE3/arrival126-01
+```
+
+The last reader evicts unchanged, cache-owned files only. Open, pinned,
+replaced or modified files stay local. `--sweep` retries cleanup after a crash.
+A bare path without `--exec` explicitly keeps the verified file for manual
+inspection. It is not automatically evicted. To do that:
 
 ```sh
 /usr/bin/python3 -B system/qualification_cold.py RE3/consolidated-gameplay-08/gameplay-trace.jsonl

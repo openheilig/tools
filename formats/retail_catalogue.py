@@ -2,6 +2,7 @@
 """Private Linux retail catalogue: metadata and source locators, not an asset export or VM."""
 import argparse
 from collections import Counter
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -23,7 +24,7 @@ import retail_evidence
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'drive'))
 import retail_history
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'system'))
-from qualification_cold import recover_missing
+from qualification_cold import acquire
 import retail_windows
 import retail_relations as relations
 import retail_links as links
@@ -76,11 +77,15 @@ class Inputs:
         self.db,self.root = db,root
         self.files = {}
         self.streams = {}
+        self.traces = ExitStack()
+
+    def close(self):
+        self.traces.close()
 
     def register(self,path):
         if path not in self.files:
-            if path.name.endswith('-trace.jsonl') and not path.exists():
-                recover_missing(path)
+            if path.name.endswith('-trace.jsonl'):
+                acquire(self.traces, path)
             require(path.is_file() and path.absolute()==path.resolve(),'noncanonical input: '+str(path))
             info=path.stat()
             digest=sha(path)
@@ -503,9 +508,9 @@ def build(root,out):
     with tempfile.TemporaryDirectory(dir=out.parent,prefix='.catalogue-') as scratch:
         stage=Path(scratch)/'catalogue.sqlite'
         db=sqlite3.connect(stage)
+        sources=Inputs(db,root)
         try:
             db.executescript('PRAGMA temp_store=MEMORY; PRAGMA foreign_keys=ON; PRAGMA user_version=29;'+SCHEMA)
-            sources=Inputs(db,root)
             names=root/'scripts/us/global.res'
             sources.register(names)
             slots,resources=globalres.load(names)
@@ -748,7 +753,9 @@ def build(root,out):
             links.validate(db)
             require(db.execute('pragma integrity_check').fetchall()==[('ok',)],'invalid SQLite index')
             sources.stable()
-        finally: db.close()
+        finally:
+            db.close()
+            sources.close()
         stage.chmod(0o600)
         subprocess.run(['/usr/bin/mv','--no-copy','--update=none-fail','-T',str(stage),str(out)],check=True)
 

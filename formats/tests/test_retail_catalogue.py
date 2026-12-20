@@ -41,6 +41,8 @@ class CatalogueTests(unittest.TestCase):
                 self.assertEqual(inputs.register(original)[2], digest)
                 self.assertEqual(original.read_bytes(), data)
                 inputs.stable()
+                inputs.close()
+                self.assertFalse(original.exists())
                 with self.assertRaises(ValueError):
                     inputs.register(original.with_name('font-trace.jsonl'))
 

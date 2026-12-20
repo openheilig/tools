@@ -75,6 +75,58 @@ class QualificationColdTests(unittest.TestCase):
             self.restore()
             self.assertEqual(self.path.read_bytes(), self.body)
 
+    def test_last_reader_evicts_even_after_consumer_exception(self):
+        key = 'RE3/run-01/gameplay-trace.jsonl'
+        with self.assertRaisesRegex(RuntimeError, 'consumer'):
+            with cold.borrow(self.work, self.data, key):
+                with cold.borrow(self.work, self.data, key):
+                    self.assertEqual(self.path.read_bytes(), self.body)
+                self.assertTrue(self.path.exists())
+                raise RuntimeError('consumer')
+        self.assertFalse(self.path.exists())
+
+    def test_pin_changed_file_and_open_descriptor_are_retained(self):
+        key = 'RE3/run-01/gameplay-trace.jsonl'
+        with cold.borrow(self.work, self.data, key):
+            reader = self.path.open('rb')
+        self.assertTrue(self.path.exists())
+        reader.close()
+        pin = self.path.parent / '.keep'
+        pin.touch()
+        self.assertFalse(cold.evict(self.work, self.data, key))
+        pin.unlink()
+        self.assertTrue(cold.evict(self.work, self.data, key))
+        with cold.borrow(self.work, self.data, key):
+            self.path.write_bytes(b'changed')
+        self.assertEqual(self.path.read_bytes(), b'changed')
+        self.assertFalse(cold.evict(self.work, self.data, key))
+
+    def test_preexisting_copy_not_adopted(self):
+        self.restore()
+        key = 'RE3/run-01/gameplay-trace.jsonl'
+        with cold.borrow(self.work, self.data, key):
+            self.assertEqual(self.path.read_bytes(), self.body)
+        self.assertTrue(self.path.exists())
+        self.assertFalse(cold.evict(self.work, self.data, key))
+
+    def test_tampered_archive_does_not_evict_only_good_copy(self):
+        with cold.borrow(self.work, self.data, 'RE3/run-01/gameplay-trace.jsonl'):
+            self.archive.write_bytes(bytes(self.data['size']))
+        self.assertEqual(self.path.read_bytes(), self.body)
+
+    def test_trace_or_run_selection_is_exact(self):
+        key = 'RE3/run-01/gameplay-trace.jsonl'
+        self.assertEqual(cold.select(self.data, ['RE3/run-01', key]), [key])
+        with self.assertRaises(ValueError):
+            cold.select(self.data, ['RE3/run-0'])
+
+    def test_replaced_index_cannot_authorize_restoration(self):
+        from unittest.mock import patch
+        index = self.work / 'changed.json'
+        index.write_text(json.dumps(self.data))
+        with patch.object(cold, 'INDEX', index), self.assertRaisesRegex(ValueError, 'unreviewed'):
+            cold.load()
+
     def test_record_cannot_exceed_archive(self):
         self.row['packed'] = self.data['size']
         with self.assertRaises(ValueError):

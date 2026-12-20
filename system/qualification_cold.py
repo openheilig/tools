@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Recover a single retained trace, never a gameplay run or a release permit."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import fcntl
 import hashlib
 import json
@@ -11,6 +11,10 @@ import re
 import stat
 import subprocess
 import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'engine/tools'))
+import artifact_lifecycle as lifecycle
 
 from restore_cold_unit import STORE, require, require_space, require_storage
 from restore_gpu_trace import verify
@@ -23,7 +27,10 @@ TRACE = re.compile(r'RE[123]/[A-Za-z0-9][A-Za-z0-9._-]*/(?:cursor|gameplay|font|
 
 def load():
     require(INDEX.resolve() == INDEX and INDEX.is_file(), 'missing or linked cold index')
-    data = json.loads(INDEX.read_text())
+    raw = INDEX.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == 'eb22b95320eee10b57b46ac3c8172ee84bdff5ec1791cbd36284b9bc4d193081',
+            'unreviewed qualification index')
+    data = json.loads(raw)
     path = Path(data['archive'])
     require(path.is_relative_to(STORE) and '..' not in path.parts and path.name == 'qualification.zst',
             'untrusted archive location')
@@ -59,6 +66,11 @@ def read_frame(archive, data, row, part):
         yield out
 
 
+def storage(root, data):
+    replica = INDEX.with_suffix('.zst')
+    return require_storage(replica if root == REVERSE and replica.exists() else Path(data['archive']))
+
+
 def restore(root, data, key):
     require(TRACE.fullmatch(key) and data['schema'] == 1 and key in data['files'], 'unknown trace')
     path = root / key
@@ -75,8 +87,7 @@ def restore(root, data, key):
         return path
     # Prefer the retained, independently checked local replica. Both sources
     # must satisfy the same compressed-frame and original-file digests.
-    replica = INDEX.with_suffix('.zst')
-    archive = require_storage(replica if root == REVERSE and replica.exists() else Path(data['archive']))
+    archive = storage(root, data)
     require_space(path.parent, row['bytes'] + row['packed'])
     part = path.parent / ('.' + row['compressed_sha256'] + '.part')
     with read_frame(archive, data, row, part) as frame:
@@ -106,18 +117,134 @@ def restore(root, data, key):
     return path
 
 
-def recover_missing(path):
+@contextmanager
+def locked(root, key):
+    require(TRACE.fullmatch(key), 'invalid trace key')
+    parent = (root / key).parent
+    require(parent.resolve() == parent, 'linked trace parent')
+    fd = os.open(parent, lifecycle.DIR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        require(os.path.samestat(parent.stat(), os.fstat(fd)), 'trace parent changed')
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def receipt(root, key):
+    directory = (INDEX.parent if root == REVERSE else root) / 'qualification-cache'
+    require(directory.resolve() == directory, 'linked receipt directory')
+    directory.mkdir(mode=0o700, exist_ok=True)
+    return directory / (hashlib.sha256(key.encode()).hexdigest() + '.json')
+
+
+def intact_frame(root, data, row):
+    with storage(root, data).open('rb') as source:
+        if os.fstat(source.fileno()).st_size != data['size']:
+            return False
+        source.seek(row['offset'])
+        digest = hashlib.sha256()
+        left = row['packed']
+        while left > 0:
+            block = source.read(min(left, 1 << 20))
+            if not block:
+                return False
+            digest.update(block)
+            left -= len(block)
+        return digest.hexdigest() == row['compressed_sha256']
+
+
+def evict(root, data, key):
+    """Only retire unchanged expansions made by borrow; a live reader prevents a write lease."""
+    try:
+        with locked(root, key) as fd:
+            marker = receipt(root, key)
+            if marker.is_symlink() or not marker.is_file():
+                return False
+            path = root / key
+            row = data['files'][key]
+            sig = lifecycle.identity(path.lstat())
+            if json.loads(marker.read_text()) != [key, row['sha256'], list(sig)]:
+                return False
+            if any(lifecycle.PINS.intersection(os.listdir(d)) for d in (root, path.parent.parent, path.parent)):
+                return False
+            if not intact_frame(root, data, row):
+                return False
+            lifecycle.retire(fd, '', [(path.name, sig)], apply=True)
+            marker.unlink()
+            return True
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+@contextmanager
+def borrow(root, data, key):
+    require(key in data['files'], 'unknown trace')
+    with locked(root, key):
+        path = root / key
+        existing = os.path.lexists(path)
+        restore(root, data, key)
+        marker = receipt(root, key)
+        if not existing:
+            with tempfile.NamedTemporaryFile('w', dir=marker.parent, delete=False) as out:
+                json.dump([key, data['files'][key]['sha256'], lifecycle.identity(path.lstat())], out)
+            os.replace(out.name, marker)
+        # Keep a real descriptor for the whole reader lifetime, including gaps between opens.
+        handle = path.open('rb')
+    try:
+        yield path
+    finally:
+        handle.close()
+        evict(root, data, key)
+
+
+def acquire(stack, path):
     if path.is_relative_to(REVERSE) and TRACE.fullmatch(str(path.relative_to(REVERSE))) and INDEX.exists():
         data = load()
         key = str(path.relative_to(REVERSE))
         if key in data['files']:
-            restore(REVERSE, data, key)
+            stack.enter_context(borrow(REVERSE, data, key))
+
+
+def select(data, names):
+    keys = set()
+    for name in names:
+        matches = {k for k in data['files'] if k == name or k.rpartition('/')[0] == name}
+        require(matches, 'unknown indexed trace or run: ' + name)
+        keys.update(matches)
+    return sorted(keys)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('names', nargs='*', help='indexed trace(s) or RE3/run-name')
+    parser.add_argument('--sweep', action='store_true', help='retry cleanup after interrupted consumers')
+    parser.add_argument('--exec', dest='command', nargs=argparse.REMAINDER,
+                        help='run an offline reader with the selected traces, then release them')
+    args = parser.parse_args()
+    data = load()
+    if args.sweep:
+        require(not args.names and args.command is None, 'sweep takes no reader')
+        print('Evicted:', sum(evict(REVERSE, data, key) for key in data['files']))
+        return 0
+    require(args.names, 'select a run or trace')
+    keys = select(data, args.names)
+    if args.command is None:
+        # Explicit manual restore remains persistent, unlike a scoped cache lease.
+        for key in keys:
+            with locked(REVERSE, key):
+                print(restore(REVERSE, data, key))
+                receipt(REVERSE, key).unlink(missing_ok=True)
+        return 0
+    require(args.command, 'missing offline reader command')
+    with ExitStack() as stack:
+        for key in keys:
+            stack.enter_context(borrow(REVERSE, data, key))
+        return subprocess.run(args.command).returncode
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('trace', help='RE3/run-name/gameplay-trace.jsonl or another indexed trace')
     try:
-        print(restore(REVERSE, load(), parser.parse_args().trace))
+        sys.exit(main())
     except (ValueError, KeyError, TypeError, OSError) as exc:
-        parser.exit(1, f'Cold restoration refused: {exc}\n')
+        sys.exit(f'Cold restoration refused: {exc}')

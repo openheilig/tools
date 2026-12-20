@@ -65,8 +65,11 @@ the findings ledger. For example:
 From the workspace container or `donotpublish`, run `./doctor`. It checks
 the active checkout and branch, both recovery refs, the integrated ancestry
 of cached `origin/main`, the frozen public files and index, the aliases and
-the Git hooks. The 59 engine, 20 research and 12 tools changes are expected **only**
-when their contents and executable bits match `main-working-state`.
+the Git hooks. All public checkouts must match their pinned local `main`
+commits, including paths, bytes and executable bits. Staged edits and
+non-ignored untracked files also block integration commits. The old 59 engine,
+20 research and 12 tools changes survive in `main-working-state` backup refs
+and integration history, not in the live public worktrees.
 Ignored caches and machines' private evidence do not form the baseline.
 
 - `./doctor --remote` also checks the advertised `main`. The container's

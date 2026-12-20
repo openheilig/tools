@@ -93,12 +93,11 @@ def ownership():
 
 
 def public_baseline():
-    # The reconciled public checkout includes a previously untracked plan.
-    # An empty diff against HEAD, a count, or a filename list alone is not proof.
+    # Compare actual bytes and modes even if Git's index flags hide edits.
     require(not git(PUBLIC, 'diff', '--cached', '--name-only', '-z', 'HEAD'), 'public index has staged changes')
     paths = set(git(PUBLIC, 'ls-files', '-co', '--exclude-standard', '-z').split(b'\0')[:-1])
     expected = {}
-    for entry in git(PUBLIC, 'ls-tree', '-rz', SNAPSHOT).split(b'\0')[:-1]:
+    for entry in git(PUBLIC, 'ls-tree', '-rz', MAIN).split(b'\0')[:-1]:
         meta, name = entry.split(b'\t', 1)
         mode, kind, oid = meta.split()
         require(kind == b'blob' and mode in (b'100644', b'100755') and b'\n' not in name, 'invalid snapshot entry')
@@ -112,7 +111,7 @@ def public_baseline():
     hashes = git(PUBLIC, 'hash-object', '--no-filters', '--stdin-paths', data=b'\n'.join(expected) + b'\n')
     for (name, (_, oid)), actual in zip(expected.items(), hashes.splitlines(), strict=True):
         require(oid == actual, f'public checkout content drift: {name!r}')
-    return len(git(PUBLIC, 'status', '--porcelain=v1', '-z', '-uall').split(b'\0')) - 1
+    require(not git(PUBLIC, 'status', '--porcelain=v1', '-z', '-uall'), 'public main must be clean')
 
 
 def hooks():
@@ -368,7 +367,7 @@ def run(args):
     tip = ownership()
     base = revision(UPSTREAM)
     included(tip, base)
-    changes = public_baseline()
+    public_baseline()
     dirty = git(ENGINE, 'status', '--porcelain=v1', '-z', '-uall').split(b'\0')[:-1]
     if dirty:
         print(f'Integration work in progress: {dirty[:5]!r}', file=sys.stderr)
@@ -378,7 +377,7 @@ def run(args):
         check_remote(base, op == 'startup')
     if op not in ('review', 'export'):
         print(f'{BRANCH} @ {tip[:12]} | cached origin/main {base[:12]} included | '
-              f'public baseline intact ({changes} changes) | hooks and routing active')
+              'public main clean | hooks and routing active')
         return
     patch, digest = reviewed_patch(base, tip, args.paths)
     if op == 'review':

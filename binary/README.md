@@ -272,6 +272,11 @@ port images, input reviews, logs, failed observations and one-use claims.
 scenery movement after the same click. It does not infer a world position
 or timing from a screenshot. Offline verification never launches an oracle.
 
+`armalion-held-pointer` keeps the later release-view observations separate.
+Each build needs its own steering trace. Compare at the last displayed
+view while the button was down: identical host delays can span different
+numbers of game frames. The original baseline has no such trace.
+
 The first build inventories current files. It may show stale native bindings
 until sync refreshes the derived `progress_*` tables in `native.sqlite`.
 `--graft` records dated file counts in `progress_graft` and source mention

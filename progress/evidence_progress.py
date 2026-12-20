@@ -355,8 +355,8 @@ def port_control(root, queue):
     return {key: record[key] for key in ('paired_frames', 'orientations', 'commands', 'mesh_directories')}
 
 
-def original_pointer(root, queue):
-    items = [e for u in queue['units'] for e in u['evidence'] if e.get('class') == 'armalion-original-pointer']
+def original_pointer(root, queue, kind='armalion-original-pointer'):
+    items = [e for u in queue['units'] for e in u['evidence'] if e.get('class') == kind]
     if not items:
         return None
     require(len(items) == 1, 'duplicate original pointer receipt')
@@ -366,8 +366,13 @@ def original_pointer(root, queue):
     data = path.read_bytes()
     require(hashlib.sha256(data).hexdigest() == item['sha256'], 'changed original pointer receipt')
     record = json.loads(data)
-    require(record['scope'] == 'armalion-original-pointer-v1' and record['observations']
+    require(record['scope'] == kind + '-v1' and record['observations']
             and record['hashes'] and record['claims'], 'incomplete original pointer observation')
+    if kind == 'armalion-held-pointer':
+        for row in record['observations']:
+            require(type(row.get('held_view_dx')) is int
+                    and f"{row['build']}/frames/steering.jsonl" in record['hashes'],
+                    'missing original release observation')
     for base, bindings in ((path.parent, record['hashes']),
                            (root / 'evidence/workflow-reference-20261016/native-launch-claims', record['claims'])):
         for name, expected in bindings.items():
@@ -483,6 +488,8 @@ def collect(db, graft):
         snapshot['armalion_port_control'] = control
     if original := original_pointer(ROOT.parents[1], queue):
         snapshot['armalion_original_pointer'] = original
+    if held := original_pointer(ROOT.parents[1], queue, 'armalion-held-pointer'):
+        snapshot['armalion_held_pointer'] = held
     if verdicts:
         snapshot['armalion_recheck'] = verdicts
     if followup:
@@ -679,12 +686,24 @@ def dashboard(entries):
     if original := current.get('armalion_original_pointer'):
         width, height = original['viewport']
         x, y = original['click']
-        lines += ['### Armalion original and port: one road click', '',
+        lines += ['### Armalion baseline: release position unrecorded', '',
                   f'Scenery displacement in pixels after a click at ({x}, {y}) on a {width}×{height} viewport. '
                   'Original Windows builds ran under Wine. This measures screen motion, not world speed or pause timing.', '',
                   '| Build | Original (x, y) | Port (x, y) |', '|---|---:|---:|']
         for row in original['observations']:
             lines.append(f"| {row['build'].title()} | {tuple(row['original_px'])} | {tuple(row['port_px'])} |")
+        lines.append('')
+    if held := current.get('armalion_held_pointer'):
+        x, y = held['click']
+        lines += ['### Armalion: matched release view', '',
+                  f'At ({x}, {y}), compare scenery displacement in pixels when the camera has moved '
+                  'the same distance at button release. The original held the button for 120 ms. '
+                  'Matching the view does not establish equal elapsed time or general movement parity.', '',
+                  '| Build | Camera x at release (px from start) | Original (x, y) | Port (x, y) |',
+                  '|---|---:|---:|---:|']
+        for row in held['observations']:
+            lines.append(f"| {row['build'].title()} | {row['held_view_dx']} | "
+                         f"{tuple(row['original_px'])} | {tuple(row['port_px'])} |")
         lines.append('')
     lines += ['', '### Inventory history', '',
               'Compare within a version. A version change can add units without a regression. '
@@ -766,7 +785,9 @@ if __name__ == '__main__':
             if control := entries[-1].get('armalion_port_control'):
                 print('Armalion port repeat only; original seven unidentified:', control)
             if original := entries[-1].get('armalion_original_pointer'):
-                print('Armalion original pointer observations (not parity):', original['observations'])
+                print('Armalion original pointer baseline:', original['observations'])
+            if held := entries[-1].get('armalion_held_pointer'):
+                print('Armalion matched release views (not timing parity):', held['observations'])
         if action == 'gaps':
             gaps()
         if action == 'corpus':

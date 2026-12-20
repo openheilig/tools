@@ -123,11 +123,11 @@ class EvidenceTests(unittest.TestCase):
                           hashes={capture.name: hashlib.sha256(capture.read_bytes()).hexdigest()},
                           claims={claim.name: hashlib.sha256(claim.read_bytes()).hexdigest()},
                           observations=[dict(build='december', original_px=[-154, -9], port_px=[-135, -12])])
-            def measure():
+            def measure(kind='armalion-original-pointer'):
                 receipt.write_text(json.dumps(record))
-                item = {'class': 'armalion-original-pointer', 'file': str(receipt.relative_to(root)),
+                item = {'class': kind, 'file': str(receipt.relative_to(root)),
                         'sha256': hashlib.sha256(receipt.read_bytes()).hexdigest()}
-                return ep.original_pointer(root, {'units': [{'evidence': [item]}]})
+                return ep.original_pointer(root, {'units': [{'evidence': [item]}]}, kind)
             self.assertEqual(measure()['observations'][0]['original_px'], [-154, -9])
             capture.write_bytes(b'replaced')
             with self.assertRaisesRegex(ValueError, 'observation drift'):
@@ -139,6 +139,10 @@ class EvidenceTests(unittest.TestCase):
             record['hashes'] = {'../walked.png': record['hashes'][capture.name]}
             with self.assertRaisesRegex(ValueError, 'unsafe'):
                 measure()
+            record['scope'] = 'armalion-held-pointer-v1'
+            record['observations'][0]['held_view_dx'] = 0
+            with self.assertRaisesRegex(ValueError, 'missing original release'):
+                measure('armalion-held-pointer')
 
     def test_followup_replaces_only_a_partial_verdict_in_totals(self):
         first = [('tmp/a', 'partial'), ('tmp/b', 'open'), ('tmp/c', 'reproduced')]

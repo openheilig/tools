@@ -71,7 +71,7 @@ class QualificationColdTests(unittest.TestCase):
     def test_offline_replica_uses_the_same_frame_bindings(self):
         from unittest.mock import patch
         self.archive.rename(self.work / 'index.zst')
-        with patch.object(cold, 'REVERSE', self.work), patch.object(cold, 'INDEX', self.work / 'index.json'):
+        with patch.object(cold, 'REVERSE', self.work), patch.object(cold, 'REPLICA', self.work / 'index.zst'):
             self.restore()
             self.assertEqual(self.path.read_bytes(), self.body)
 

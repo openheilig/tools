@@ -255,7 +255,7 @@ The private catalogue restores missing indexed qualification traces on
 demand. `audit/qualification-cold.json` binds one compressed frame to its
 exact original path, mode, modification time and SHA-256. An interruption
 retains a resumable partial frame. The reader prefers the local compressed
-replica `audit/qualification-cold.zst` and requires mounted NAS Projects if
+replica `recovery/qualification-cold.zst` and requires mounted NAS Projects if
 both the trace and the replica are absent. No missing run can be
 substituted, replayed or inferred. The compressed archive is canonical.
 The catalogue releases its expansions after the final stability check or

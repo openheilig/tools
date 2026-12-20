@@ -151,10 +151,23 @@ private engine `docs/workflow.md`; never mechanically transplant addresses.
 there and 29 of 2413 are in `sacred_orig`. Verify original-build citations on
 `sacred_orig`; keep patched-build results labelled separately.
 
+## Local source graph
+
+`./doctor graft` checks the private worktrees against Graft's indexed file
+hashes, including local edits. `./doctor --repo tools graft` limits the check
+to one repository. Ordinary doctor and startup report drift without requiring
+Graft or rebuilding the graph. Refresh by querying the private workspace
+or follow the rebuild instructions in the private MAP.md.
+
+Counts include tracked and non-ignored untracked files. The check expects
+Python, shell, GLSL, C, headers and Java. Files outside the graph are grouped
+by extension; a fresh graph does not mean coverage of GDScript or research
+documents. Use Godot LSP and the research catalogue for those.
+
 ## Private retention reporting
 
 Normal doctor and startup report the last `donotpublish/audit/retention.json`
-snapshot and compare the immediate `work/`, `evidence/` and `tmp/` entries
+snapshot and compare immediate `work/`, `evidence/`, `recovery/` and `tmp/` entries
 by device, inode and type. Broken or redirected compatibility links also fail.
 `./doctor retention` names added, missing or replaced entries and fails on
 that drift; ordinary development receives a warning. A replacement inside

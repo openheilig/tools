@@ -17,6 +17,8 @@ PINS = {'.keep', '.pin', 'KEEP', 'PINNED'}
 def policy(name, info):
     if stat.S_ISLNK(info.st_mode):
         return 'link-only'
+    if name.startswith('recovery/'):
+        return 'retain-recovery'
     if name.startswith('work/'):
         return 'active-integrations'
     if name.startswith('tmp/'):
@@ -31,7 +33,7 @@ def policy(name, info):
 
 def roots():
     entries = {}
-    for kind in ('work', 'evidence', 'tmp'):
+    for kind in ('work', 'evidence', 'recovery', 'tmp'):
         directory = ROOT / kind
         if directory.is_symlink():
             raise ValueError(f'linked {kind} root')

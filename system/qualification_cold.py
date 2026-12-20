@@ -22,6 +22,7 @@ from restore_gpu_trace import verify
 ROOT = Path(__file__).resolve().parents[4]
 REVERSE = ROOT / 'evidence/milestone-0.0.1-qualification/reverse'
 INDEX = ROOT / 'audit/qualification-cold.json'
+REPLICA = ROOT / 'recovery/qualification-cold.zst'
 TRACE = re.compile(r'RE[123]/[A-Za-z0-9][A-Za-z0-9._-]*/(?:cursor|gameplay|font|navigation)-trace\.jsonl')
 ALIAS = re.compile(r'integrated-preloads-\d+/source/[\w-]+/[0-9a-f]{12}-(?:cursor|gameplay|font|navigation)-trace\.jsonl')
 ALIAS_INDEX = ROOT / 'audit/layout-qZGRMjWC/trace-aliases.json'
@@ -77,8 +78,7 @@ def read_frame(archive, data, row, part):
 
 
 def storage(root, data):
-    replica = INDEX.with_suffix('.zst')
-    return require_storage(replica if root == REVERSE and replica.exists() else Path(data['archive']))
+    return require_storage(REPLICA if root == REVERSE and REPLICA.exists() else Path(data['archive']))
 
 
 def restore(root, data, key):

@@ -1,4 +1,6 @@
 """Exercise real hooks, refs, aliases and patch transfer in disposable local repositories."""
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -193,6 +195,24 @@ class EngineGuardTests(unittest.TestCase):
         self.doctor(ok=False)
         self.command(self.root, self.guard, 'install', ok=False)
         self.assertIn('exit 0', hook.read_text())
+
+    def test_graft_distinguishes_unindexed_documents_from_source_drift(self):
+        repo = self.guard.parents[1]
+        self.doctor('--repo', 'tools', 'graft', ok=False)
+        graph = repo / 'graft/.graph/wiring.json'
+        graph.parent.mkdir(parents=True)
+        files = [p for p in repo.rglob('*') if p.suffix in ('.py', '.sh')]
+        graph.write_text(json.dumps({'nodes': [
+            dict(kind='file', path=str(p.relative_to(repo)), body_hash=hashlib.sha256(p.read_bytes()).hexdigest())
+            for p in files]}))
+        (repo / 'note.md').write_text('not code')
+        self.assertIn(b'.md=1', self.doctor('--repo', 'tools', 'graft'))
+        source = repo / 'binary/example.py'
+        source.write_text('modified')
+        self.assertIn(b'stale', self.doctor('--repo', 'tools', 'graft', ok=False))
+        self.doctor('startup')
+        source.unlink()
+        self.doctor('--repo', 'tools', 'graft', ok=False)
 
     def test_offline_nas_discovery_never_probes_or_creates_the_share(self):
         module = self.guard.parent.parent / 'system/restore_cold_unit.py'

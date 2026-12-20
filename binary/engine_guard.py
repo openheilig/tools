@@ -2,6 +2,8 @@
 """Local OpenHeilig workspace policy. No GitHub writes or automatic synchronization."""
 import argparse
 import hashlib
+import json
+from collections import Counter
 import os
 from pathlib import Path
 import re
@@ -218,6 +220,32 @@ def reviewed_patch(base, tip, paths):
     return patch, hashlib.sha256(context + patch).hexdigest()
 
 
+def graft_report(name):
+    repo = ORACLE / name
+    graph = repo / 'graft/.graph/wiring.json'
+    try:
+        nodes = json.loads(graph.read_bytes())['nodes']
+        indexed = {n['path']: n['body_hash'] for n in nodes if n['kind'] == 'file'}
+        paths = git(repo, 'ls-files', '-z', '--cached', '--others', '--exclude-standard')
+        files = {os.fsdecode(p) for p in paths.split(b'\0') if p and not p.startswith(b'graft/')}
+        uncovered = Counter(Path(p).suffix or 'other' for p in files - indexed.keys())
+        # Only require the source formats covered by this workspace's structural build.
+        expected = {p for p in files if Path(p).suffix in {'.py', '.sh', '.glsl', '.c', '.h', '.java'}}
+        stale = expected - indexed.keys()
+        for path, digest in indexed.items():
+            source = repo / path
+            if (path not in files or source.resolve() != source or not source.is_file()
+                    or hashlib.sha256(source.read_bytes()).hexdigest() != digest):
+                stale.add(path)
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        print(f'Graft {name}: unavailable ({error})')
+        return False
+    coverage = ', '.join(f'{ext}={count}' for ext, count in sorted(uncovered.items()))
+    state = f'stale ({len(stale)}): {sorted(stale)[0]}' if stale else 'fresh'
+    print(f'Graft {name}: {state}; indexed {len(indexed)}/{len(files)}; outside graph: {coverage or "none"}')
+    return not stale
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--remote', action='store_true', help='also check advertised origin/main')
@@ -229,6 +257,7 @@ def main():
     sub.add_parser('nas', help='print the configured NAS project path without connecting').add_argument(
         '--check', action='store_true', help='require the mounted private cold store; never mount it')
     sub.add_parser('progress', help='check evidence, relations and dashboard, including local edits')
+    sub.add_parser('graft', help='check local graph hashes and report unindexed formats')
     sub.add_parser('retention', help='report work, evidence and scratch inventory drift; never delete').add_argument(
         '--refresh', action='store_true', help='inventory current workspace roots without following links')
     sub.add_parser('review', help='print proposed public patch and approval digest').add_argument('paths', nargs='+')
@@ -247,6 +276,12 @@ def main():
                 require(storage_path(STORE).is_dir(), 'NAS cold store unavailable')
             return
         print(f'Optional NAS: {NAS_PROJECT} (not probed; ./doctor nas --check)', flush=True)
+    if op in (None, 'startup', 'graft'):
+        targets = [args.repo] if args.repo else BRANCHES
+        fresh = all([graft_report(name) for name in targets])
+        if op == 'graft':
+            require(fresh, 'refresh Graft from work/m001-oracle; see MAP.md')
+            return
     if op in (None, 'startup', 'retention'):
         command = [sys.executable, '-B', SCRIPT.with_name('retention.py')]
         if op == 'retention':

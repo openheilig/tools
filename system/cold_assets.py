@@ -14,7 +14,8 @@ import tempfile
 from restore_cold_unit import require, require_space
 
 ROOT = Path(__file__).resolve().parents[4]
-STORE = ROOT / 'audit/layout-qZGRMjWC'
+METADATA = ROOT / 'audit/layout-qZGRMjWC'
+STORE = ROOT / 'recovery/layout-qZGRMjWC'
 EVIDENCE = ROOT / 'evidence'
 REVERSE = EVIDENCE / 'milestone-0.0.1-qualification/reverse'
 GRAPHICS_SHA = '7af5612f7b13cd836bad71ce25bff4b18f0652f5478ab1e1600c21f232a5c969'
@@ -34,7 +35,7 @@ def checked(path, expected):
 
 
 def graphics_index():
-    return json.loads(checked(STORE / 'graphics.json', GRAPHICS_SHA).read_text())
+    return json.loads(checked(METADATA / 'graphics.json', GRAPHICS_SHA).read_text())
 
 
 def compare(archive, folder, member=None):
@@ -58,7 +59,7 @@ def experiment(name):
         subprocess.run(['/usr/bin/tar', '--zstd', '--no-same-owner', '-xpf', str(archive), '--', name],
                        cwd=scratch, check=True)
         compare(archive, scratch, name)
-        attributes = json.loads(checked(STORE / 'attributes.json', ATTRIBUTES_SHA).read_text())
+        attributes = json.loads(checked(METADATA / 'attributes.json', ATTRIBUTES_SHA).read_text())
         for relative, values in attributes.items():
             if Path(relative).parts[0] == name:
                 path = Path(scratch) / relative

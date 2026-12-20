@@ -1,0 +1,65 @@
+import gzip
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import explorer
+
+
+class ExplorerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        source = explorer.RESEARCH / 'progress' / explorer.ARCHIVE
+        if not source.exists():
+            raise unittest.SkipTest('requires sibling research snapshot')
+        uri = cls.enterClassContext(explorer.database(source))
+        cls.db = cls.enterClassContext(explorer.connect(uri))
+
+    def page(self, url):
+        return explorer.render(self.db, url)
+
+    def test_snapshot_is_read_only(self):
+        with self.assertRaisesRegex(sqlite3.OperationalError, 'readonly'):
+            self.db.execute('DELETE FROM builds')
+        with tempfile.TemporaryDirectory() as tmp:
+            other = Path(tmp) / 'other.gz'
+            other.write_bytes(gzip.compress(b'not the released database'))
+            with self.assertRaises(ValueError), explorer.database(other):
+                self.fail('accepted unrelated database')
+
+    def test_report_and_search(self):
+        page = self.page('/')
+        for total in ('74,592', '174,744', '14,740', '2,844', '469'):
+            self.assertIn(total, page)
+        self.assertIn('080C6172', self.page('/functions?q=stair'))
+        self.assertNotIn('080C6172', self.page('/functions?q=stair&build=win228eng'))
+        self.assertIn('00617030', self.page('/functions?q=0x00617030'))
+        self.assertNotIn('<script>', self.page('/functions?q=%3Cscript%3E'))
+        with self.assertRaises(ValueError):
+            self.page('/functions?page=-2')
+
+    def test_graph_and_correspondences(self):
+        evidence = json.loads((explorer.RESEARCH / 'assessments/semantics.json').read_text())
+        for row in evidence['cross_build']:
+            page = self.page('/function?build=linux1002&address=' + row['linux1002'])
+            self.assertIn(row['role'], page)
+            for key in ('win228eng', 'gold228-rus'):
+                self.assertIn(row[key][2:].upper(), page)
+        page = self.page('/function?build=linux1002&address=0x080c6172')
+        self.assertIn(f'{134977558:08X}', page)
+        self.assertIn('4269', page)
+        with self.assertRaises(ValueError):
+            self.page('/function?build=armalion-dec01&address=0x080c6172')
+
+    def test_quest_chain_and_other_links(self):
+        self.assertIn('vector=824', self.page('/quests?tree=20&q=32'))
+        self.assertIn('vector=678', self.page('/procedure?tree=20&vector=824'))
+        self.assertIn('vector=677', self.page('/procedure?tree=20&vector=678'))
+        self.assertIn('set_id=1', self.page('/items?q=4053'))
+        self.assertIn('q=4053', self.page('/items?set_id=1'))
+        self.assertIn('animation=1467', self.page('/animations?body=1&q=1'))
+        self.assertIn('49799690', self.page('/animations?animation=1467'))

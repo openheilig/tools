@@ -51,9 +51,29 @@ authorize or qualify their execution.
 
 ## Portable relations database
 
-To query the [committed snapshot](../research/README.md#portable-relations-database),
-unpack the archive in the sibling research checkout. You do not need the
-private input databases to use it.
+Launch **OpenHeilig Research Explorer** from the tools checkout with Python
+3.11 or newer. No packages, network access or game installation are needed.
+
+```sh
+python3 progress/explorer.py
+```
+
+It opens the [committed snapshot](../research/README.md#portable-relations-database)
+from the sibling research checkout. For a standalone copy, download
+[explorer.py](progress/explorer.py) and the compressed database together,
+then run `python3 explorer.py openheilig-relations.sqlite.gz`. The viewer
+checks the unpacked SHA-256, uses a temporary read-only copy and listens
+only on `127.0.0.1`. Use `--no-open` to print the URL without opening a
+tab, `--port 8778` to choose a port, and Ctrl-C to stop.
+
+Start with **Stair command remapping** on the overview to compare the
+three documented addresses. Follow callers and callees by clicking their
+addresses. Function search accepts addresses, builds, source hash fragments
+and the six documented roles, not original symbols. Under **Quests**, choose
+tree 20 and search for 32, then follow 824 → 678 → 677. Select an item set
+or an animation ID to find other items or motion slots that share it.
+
+### Rebuild the snapshot
 
 Run `python3 -B progress/public_relations.py NATIVE CATALOGUE OUTPUT` from
 the tools checkout beside the matching engine checkout. Supply read-only

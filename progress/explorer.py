@@ -14,9 +14,9 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 ARCHIVE = 'openheilig-relations.sqlite.gz'
 RESEARCH = Path(__file__).resolve().parent.parent.parent / 'research'
-SHA256 = 'cffc276b3bd4b5855b650ea8e1dd7d12bb88bdb694bf8e88b2f8444bbbf846d2'
+SHA256 = 'e95a3da13849673cf725574ba2eb93871405e8578249422ba1d5633f480d2f4b'
 LIMIT = 30
-# The portable DB omits names. Ship the six authored correspondences with this
+# Ship the six authored cross-build correspondences with this
 # snapshot so the downloaded script works alone. Tests check semantics.json.
 BUILDS = ('linux1002', 'win228eng', 'gold228-rus')
 MATCHES = {
@@ -39,7 +39,7 @@ def database(path):
         digest = hashlib.sha256()
         with opener(path, 'rb') as src, copy.open('xb') as out:
             while block := src.read(1024 * 1024):
-                if out.tell() + len(block) > 92868608:
+                if out.tell() + len(block) > 110 * 1024 * 1024:
                     raise ValueError('Snapshot exceeds the expected size')
                 digest.update(block)
                 out.write(block)
@@ -52,6 +52,7 @@ def database(path):
 def connect(uri):
     with closing(sqlite3.connect(uri, uri=True)) as db:
         db.execute('PRAGMA query_only=ON')
+        db.create_function('fold', 1, str.casefold, deterministic=True)
         yield db
 
 
@@ -88,10 +89,20 @@ def function(build, address, variant='original'):
     return link('/function', f'0x{address:08X}', build=build, address=address, variant=variant)
 
 
-def procedure(tree, vector):
+def label(db, kind, key, scope='', fallback=None):
+    row = db.execute(
+        'SELECT label FROM labels WHERE kind=? AND scope=? AND id=? ORDER BY label LIMIT 1',
+        (kind, str(scope), key),
+    ).fetchone()
+    if row:
+        return f'{row[0]} · {key}'
+    return str(key) if fallback is None else fallback
+
+
+def procedure(db, tree, vector):
     if vector is None:
         return '—'
-    return link('/procedure', vector, tree=tree, vector=vector)
+    return link('/procedure', label(db, 'procedure', vector, tree), tree=tree, vector=vector)
 
 
 def table(headers, rows):
@@ -110,7 +121,7 @@ def overview(db):
 
     total = count("functions WHERE variant='original'")
     stats = [(total, 'Original records'), (count('edges'), 'Text references'), (count('builds'), 'Builds')]
-    result = '<h1>Research Explorer</h1><p>Follow a reference from a build to a function, or trace a quest through its scripts. The snapshot contains IDs and evidence, not game text or code.</p>'
+    result = '<h1>Research Explorer</h1><p>Follow a function across builds or trace a quest through its scripts. Search Names for catalogue labels, script identifiers and research findings.</p>'
     result += (
         '<div class="stats">'
         + ''.join(f'<div><strong>{n:,}</strong>{label}</div>' for n, label in stats)
@@ -217,8 +228,8 @@ def heroes(db, args):
     ids = [r[0] for r in db.execute('SELECT DISTINCT hero_type FROM hero_body ORDER BY hero_type')]
     if hero not in ids:
         raise ValueError
-    out = '<h1>Hero relations</h1><p>Choose a hero ID to explore its campaign trees, motion slots and starting skills.</p>'
-    out += '<nav>' + ''.join(link('/heroes', f'Hero {h}', hero=h) for h in ids) + '</nav>'
+    out = '<h1>Hero relations</h1><p>Choose a hero to explore campaign trees, motion slots and starting skills.</p>'
+    out += '<nav>' + ''.join(link('/heroes', label(db, 'hero', h), hero=h) for h in ids) + '</nav>'
     trees = db.execute(
         'SELECT tree,campaign,count(*) FROM hero_quest WHERE hero_type=? GROUP BY tree,campaign ORDER BY tree',
         (hero,),
@@ -229,23 +240,31 @@ def heroes(db, args):
     ).fetchall()
     left = [(f'{c.title()} · tree {t}', link('/quests', f'{n} quests', tree=t)) for t, c, n in trees]
     right = [
-        (f'Body {b} · {clips} clips', link('/animations', f'{n} motions', body=b))
+        (f'{label(db, "body", b)} · {clips} clips', link('/animations', f'{n} motions', body=b))
         for b, _, n, clips in bodies
     ]
-    out += relation_map('Hero', hero, left, right)
+    out += relation_map('Hero', label(db, 'hero', hero), left, right)
     out += table(
         'Campaign|Tree|Quest declarations', ((c, link('/quests', t, tree=t), n) for t, c, n in trees)
     )
     out += table(
         'Body|Model|Motions|Distinct clips',
-        ((link('/animations', b, body=b), model, n, clips) for b, model, n, clips in bodies),
+        (
+            (link('/animations', label(db, 'body', b), body=b), escape(label(db, 'model', model)), n, clips)
+            for b, model, n, clips in bodies
+        ),
     )
     return (
         out
         + '<h2>Starting skills</h2>'
         + table(
             'Slot|Skill|Source',
-            db.execute('SELECT slot,skill,source FROM hero_skill WHERE hero_type=? ORDER BY slot', (hero,)),
+            (
+                (slot, escape(label(db, 'skill', skill)), src)
+                for slot, skill, src in db.execute(
+                    'SELECT slot,skill,source FROM hero_skill WHERE hero_type=? ORDER BY slot', (hero,)
+                )
+            ),
         )
     )
 
@@ -258,8 +277,12 @@ def node(db, args):
     ).fetchone()
     if not row:
         raise ValueError
-    title = ROLES.get((b, a), 'Native function')
+    title = ROLES.get((b, a)) or escape(label(db, 'function', a, b, 'Native function'))
     out = f'<h1>{title}</h1><p>{b} · 0x{a:08X} · {v} · {row[0]} bytes · {row[1]} · lines {row[2]}–{row[3]}</p>'
+    for (purpose,) in db.execute(
+        "SELECT label FROM labels WHERE kind='purpose' AND scope=? AND id=?", (b, a)
+    ):
+        out += f'<p>{escape(purpose)}</p>'
     if title in MATCHES:
         out += 'Compare: ' + ' · '.join(
             build + ' ' + function(build, addr) for build, addr in zip(BUILDS, MATCHES[title])
@@ -282,18 +305,19 @@ def node(db, args):
         (b, a, v),
     )
     groups, rows = [], []
-    for label, edges in [('Caller', incoming), ('Callee', outgoing)]:
+    for direction, edges in [('Caller', incoming), ('Callee', outgoing)]:
         lines = {}
         for addr, variant, line in edges:
             lines.setdefault((addr, variant), []).append(str(line))
         group = []
         for (addr, variant), refs in lines.items():
             anchor = function(b, addr, variant)
-            group.append((f'{label} · line {refs[0]}', anchor))
-            rows.append((label, anchor, variant, ', '.join(refs)))
+            role = ROLES.get((b, addr)) or label(db, 'function', addr, b, '')
+            group.append((f'{direction} · {role or "line " + refs[0]}', anchor))
+            rows.append((direction, escape(role), anchor, variant, ', '.join(refs)))
         groups.append(group)
     out += relation_map(b, f'0x{a:08X}', *groups)
-    out += table('Direction|Address|Variant|Reference lines', rows)
+    out += table('Direction|Role|Address|Variant|Reference lines', rows)
     info = db.execute(
         'SELECT classification FROM annotations WHERE build=? AND address=?', (b, a)
     ).fetchone()
@@ -328,8 +352,9 @@ def script(db, args):
     if row[0] >= 0:
         quest = f'Quest {row[0]}'
         if db.execute('SELECT 1 FROM hero_quest WHERE tree=? AND quest_id=?', (tree, row[0])).fetchone():
-            quest = link('/quests', quest, tree=tree, q=row[0])
-    out = f'<h1>Procedure {vec}</h1><p>Tree {tree} · {quest} · offset {row[1]} · {row[2]} bytes</p>'
+            quest = link('/quests', label(db, 'quest', row[0], tree, quest), tree=tree, q=row[0])
+    name = label(db, 'procedure', vec, tree, f'Procedure {vec}')
+    out = f'<h1>{escape(name)}</h1><p>Tree {tree} · {quest} · offset {row[1]} · {row[2]} bytes</p>'
     tables = ''
     sides = [[], []]
     for title, key in [('Calls', 'caller'), ('Called by', 'callee')]:
@@ -341,19 +366,20 @@ def script(db, args):
         for caller, callee, _, offset, _ in edges:
             target = callee if key == 'caller' else caller
             if target is not None:
-                sides[int(key == 'caller')].append((f'{title} · {offset}', procedure(tree, target)))
+                sides[int(key == 'caller')].append((f'{title} · {offset}', procedure(db, tree, target)))
         tables += f'<h2>{title}</h2>' + table(
             'Caller|Callee|File|Offset|Opcode',
             (
-                (procedure(tree, c), procedure(tree, t), file, offset, op)
+                (procedure(db, tree, c), procedure(db, tree, t), file, offset, op)
                 for c, t, file, offset, op in edges
             ),
         )
-    return out + relation_map(f'Tree {tree}', f'Procedure {vec}', *sides) + tables
+    return out + relation_map(f'Tree {tree}', name, *sides) + tables
 
 
 PAGES = {
     '/': 'Overview',
+    '/names': 'Names',
     '/heroes': 'Heroes',
     '/functions': 'Functions',
     '/quests': 'Quests',
@@ -362,12 +388,21 @@ PAGES = {
 }
 
 
+def item_name(db, key):
+    return (
+        label(db, 'item', key, fallback='')
+        or label(db, 'creature', key, fallback='')
+        or label(db, 'equipment', key)
+    )
+
+
 def browse(db, path, args):
     page = number(args.get('page', '1'))
     if not 1 <= page <= 100000:
         raise ValueError
     q = args.get('q', '').strip()
     conditions, params, filters = [], [], ''
+    numeric = q.isdecimal() or q.lower().startswith('0x')
 
     def where(sql, *values):
         conditions.append(sql)
@@ -376,13 +411,53 @@ def browse(db, path, args):
     def choose(key, values):
         nonlocal filters
         chosen = args.get(key, '')
-        options = ''.join(f'<option{" selected" if str(x) == chosen else ""}>{x}</option>' for x in values)
+        options = ''
+        for x in values:
+            text = label(db, 'body', x) if key == 'body' else str(x)
+            options += (
+                f'<option value="{x}"{" selected" if str(x) == chosen else ""}>{escape(text)}</option>'
+            )
         filters += f'<label>{key.title()} <select name="{key}"><option value="">All</option>{options}</select></label>'
         if chosen:
             where(key + '=?', chosen)
 
     title = PAGES[path]
-    if path == '/functions':
+    if path == '/names':
+        choose('kind', [x[0] for x in db.execute('SELECT DISTINCT kind FROM labels')])
+        hint = 'Name or ID, e.g. Dwarf, Weapon Lore, 4053'
+        query = 'SELECT kind,scope,id,label FROM labels'
+        order = 'kind,scope,id,label'
+        headers = 'Name|Kind|Scope|ID'
+        if q:
+            where('(instr(fold(label),?) OR CAST(id AS TEXT)=?)', q.casefold(), q)
+
+        def cells(kind, scope, key, text):
+            name = escape(text)
+            if kind in ('hero', 'body'):
+                name = (
+                    link('/heroes', text, hero=key)
+                    if kind == 'hero'
+                    else link('/animations', text, body=key)
+                )
+            elif kind in ('item', 'equipment', 'creature'):
+                name = link('/items', text, q=key)
+            elif kind == 'procedure':
+                name = link('/procedure', text, tree=scope, vector=key)
+            elif (
+                kind == 'quest'
+                and db.execute(
+                    'SELECT 1 FROM hero_quest WHERE tree=? AND quest_id=?', (scope, key)
+                ).fetchone()
+            ):
+                name = link('/quests', text, tree=scope, q=key)
+            elif kind in ('function', 'purpose'):
+                name = link('/function', text, build=scope, address=key)
+            elif kind == 'animation':
+                name = link('/animations', text, animation=key)
+            elif kind == 'model':
+                name = link('/animations', text, q=text)
+            return name, kind, escape(scope) or '—', key
+    elif path == '/functions':
         choose('build', [x[0] for x in db.execute('SELECT build FROM builds ORDER BY build')])
         hint = 'Address, role, build or source hash'
         query = 'SELECT build,address,variant,size,availability FROM functions'
@@ -396,6 +471,10 @@ def browse(db, path, args):
                 'CAST(address AS TEXT)=?',
             ]
             values = [q.lower(), q.lower(), q.lower().removeprefix('0x'), q]
+            clauses.append(
+                "(build,address) IN (SELECT scope,id FROM labels WHERE kind IN ('function','purpose') AND instr(fold(label),?))"
+            )
+            values.append(q.casefold())
             for (b, a), role in ROLES.items():
                 if q.lower() in role.lower():
                     clauses.append('(build=? AND address=?)')
@@ -403,34 +482,47 @@ def browse(db, path, args):
             where('(' + ' OR '.join(clauses) + ')', *values)
 
         def cells(b, a, v, size, status):
-            return function(b, a, v), b, ROLES.get((b, a), '—'), v, size, status
+            role = ROLES.get((b, a)) or label(db, 'function', a, b, '') or label(db, 'purpose', a, b, '—')
+            return function(b, a, v), b, escape(role), v, size, status
     elif path == '/quests':
         choose('tree', [x[0] for x in db.execute('SELECT DISTINCT tree FROM hero_quest ORDER BY tree')])
-        hint = 'Quest ID, e.g. 32'
+        hint = 'Quest title or ID, e.g. Piraten or 32'
         query = 'SELECT tree,quest_id,campaign,hero_type,offset FROM hero_quest'
         order = 'quest_id,tree,slot'
         headers = 'Quest|Tree|Campaign|Hero|Offset|Procedures'
         if q:
-            where('quest_id=?', number(q))
+            if numeric:
+                where('quest_id=?', number(q))
+            else:
+                where(
+                    "(tree,quest_id) IN (SELECT CAST(scope AS INTEGER),id FROM labels WHERE kind='quest' AND instr(fold(label),?))",
+                    q.casefold(),
+                )
         vectors = {}
 
         def cells(t, quest, campaign, hero, offset):
             links = vectors.get((t, quest), [])
             return (
-                link(path, quest, tree=t, q=quest),
+                link(path, label(db, 'quest', quest, t), tree=t, q=quest),
                 t,
                 campaign,
-                link('/heroes', hero, hero=hero),
+                link('/heroes', label(db, 'hero', hero), hero=hero),
                 offset,
                 ' · '.join(links) or '—',
             )
     elif path == '/items':
-        hint = 'Item type, e.g. 4053'
+        hint = 'Item, equipment or creature name, or type ID'
         query = 'SELECT type,category,source,slot,inherited_from FROM item'
         headers = 'Item|Category|Source|Slot|Inherits from|Sets|Modifiers'
         order = 'type'
         if q:
-            where('type=?', number(q))
+            if numeric:
+                where('type=?', number(q))
+            else:
+                where(
+                    "type IN (SELECT id FROM labels WHERE kind IN ('item','equipment','creature') AND instr(fold(label),?))",
+                    q.casefold(),
+                )
         for key, relation in [('set_id', 'set_member'), ('modifier', 'modifier_item')]:
             if key in args:
                 value = number(args[key])
@@ -452,33 +544,40 @@ def browse(db, path, args):
                 item_sets.extend(('Set', anchor) for anchor in sets)
                 modifiers.extend(('Modifier', anchor) for anchor in mods)
             return (
-                link(path, item, q=item),
+                link(path, item_name(db, item), q=item),
                 cat,
                 src,
                 slot,
-                link(path, parent, q=parent) if parent is not None else None,
+                link(path, item_name(db, parent), q=parent) if parent is not None else None,
                 ', '.join(sets) or '—',
                 ', '.join(mods) or '—',
             )
     else:
         choose('body', [x[0] for x in db.execute('SELECT body FROM hero_body ORDER BY body')])
-        hint = 'Motion slot, e.g. 158'
+        hint = 'Motion slot, model or animation name'
         query = 'SELECT hero_type,body,model,motion,animation,reference_offset FROM hero_animation'
         order = 'body,motion'
         headers = 'Hero|Body|Model|Motion|Animation|Reference offset'
-        if q:
+        if q and numeric:
             where('motion=?', number(q))
+        elif q:
+            where(
+                """(model IN (SELECT id FROM labels WHERE kind='model' AND instr(fold(label),?))
+                     OR (model,animation) IN (SELECT CAST(scope AS INTEGER),id FROM labels WHERE kind='animation' AND instr(fold(label),?)))""",
+                q.casefold(),
+                q.casefold(),
+            )
         if 'animation' in args:
             where('animation=?', number(args['animation']))
             title += ' · clip ' + str(number(args['animation']))
 
         def cells(hero, body, model, motion, clip, offset):
             return (
-                link('/heroes', hero, hero=hero),
-                link(path, body, body=body),
-                model,
-                link(path, motion, q=motion),
-                link(path, clip, animation=clip),
+                link('/heroes', label(db, 'hero', hero), hero=hero),
+                link(path, label(db, 'body', body), body=body),
+                escape(label(db, 'model', model)),
+                link(path, motion, q=motion, body=body),
+                link(path, label(db, 'animation', clip, model), animation=clip),
                 offset,
             )
 
@@ -495,28 +594,28 @@ def browse(db, path, args):
             f'SELECT tree,quest_id,vector FROM procedure WHERE (tree,quest_id) IN (VALUES {pairs}) ORDER BY vector',
             [x for pair in wanted for x in pair],
         ):
-            vectors.setdefault((t, quest), []).append(procedure(t, vector))
+            vectors.setdefault((t, quest), []).append(procedure(db, t, vector))
     rendered = [cells(*r) for r in rows[:LIMIT]]
     if path == '/quests' and q and len(rows) == 1:
         t, quest, campaign, hero, _ = rows[0]
         out += relation_map(
             f'Tree {t}',
-            f'Quest {quest}',
-            [(campaign.title(), link('/heroes', f'Hero {hero}', hero=hero))],
+            label(db, 'quest', quest, t, f'Quest {quest}'),
+            [(campaign.title(), link('/heroes', label(db, 'hero', hero), hero=hero))],
             [('Procedure', a) for a in vectors.get((t, quest), [])],
         )
-    elif path == '/items' and q and rows:
+    elif path == '/items' and q and len(rows) == 1:
         item, _, _, _, parent = rows[0]
         if parent is not None:
-            item_sets.append(('Inherits from', link(path, parent, q=parent)))
-        out += relation_map('Item', item, item_sets, modifiers)
+            item_sets.append(('Inherits from', link(path, item_name(db, parent), q=parent)))
+        out += relation_map('Item', item_name(db, item), item_sets, modifiers)
     elif path == '/animations' and q and len(rows) == 1:
-        hero, body, _, motion, clip, _ = rows[0]
+        hero, body, model, motion, clip, _ = rows[0]
         out += relation_map(
             f'Body {body}',
             f'Motion {motion}',
-            [('Hero', link('/heroes', hero, hero=hero))],
-            [('Animation', link(path, clip, animation=clip))],
+            [('Hero', link('/heroes', label(db, 'hero', hero), hero=hero))],
+            [('Animation', link(path, label(db, 'animation', clip, model), animation=clip))],
         )
     out += table(headers, rendered)
     pager = [

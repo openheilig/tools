@@ -1,28 +1,28 @@
-"""Export navigation and research facts, never original strings, bodies or evidence blobs."""
+"""Export relations and scoped labels, never dialogue, code bodies or evidence blobs."""
+
 import argparse
 import json
-from pathlib import Path
 import re
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 from tempfile import TemporaryDirectory
-
 
 NATIVE = {
     'builds': 'SELECT build,binary_sha256,records FROM native.builds',
-    'functions': '''SELECT id,build,address,variant,availability,
+    'functions': """SELECT id,build,address,variant,availability,
         json_extract(data,'$.size') AS size, json_extract(data,'$.source_sha256') AS source_sha256,
         json_extract(data,'$.byte_start') AS byte_start, json_extract(data,'$.byte_length') AS byte_length,
         json_extract(data,'$.first_line') AS first_line, json_extract(data,'$.last_line') AS last_line
-        FROM native.functions''',
+        FROM native.functions""",
     'edges': 'SELECT build,caller,target,variant,line FROM native.edges',
-    'annotations': '''SELECT build,address,
+    'annotations': """SELECT build,address,
         json_extract(data,'$.observation.classification') AS classification,
         json_extract(data,'$.observation.body_available') AS body_available,
         json_extract(data,'$.observation.source_hash_verified') AS source_hash_verified
-        FROM native.annotations''',
-    'annotation_reason': '''SELECT build,address,r.value AS reason
-        FROM native.annotations a, json_each(a.data,'$.reasons') r''',
+        FROM native.annotations""",
+    'annotation_reason': """SELECT build,address,r.value AS reason
+        FROM native.annotations a, json_each(a.data,'$.reasons') r""",
     'progress_owner': 'SELECT build,address,bytes,excluded,system,level,review FROM native.progress_owner',
     'progress_identity': 'SELECT build,address,grade FROM native.progress_identity',
     'progress_claim': 'SELECT address,study,scope,level,review FROM native.progress_claim',
@@ -54,17 +54,21 @@ CATALOGUE = {
 VOCAB = {
     'build': 'armalion-dec01 armalion-sep01 armalion-us01 demo-usa gold228-rus linux1002 sacredserver win228eng',
     'availability': 'available_unwarned_unqualified unavailable warned truncated',
-    'classification': ('import_thunk boundary_unresolved warning_dependency_unqualified recovered_unwarned_text '
-                       'missing_function_owner callable_code_missing_idb_owner truncated_function_boundary '
-                       'call_analysis_failed external_import'),
+    'classification': (
+        'import_thunk boundary_unresolved warning_dependency_unqualified recovered_unwarned_text '
+        'missing_function_owner callable_code_missing_idb_owner truncated_function_boundary '
+        'call_analysis_failed external_import'
+    ),
     'reason': 'literal_none status_body_mismatch warning_comment',
     'excluded': 'runtime imports/PLT aliases',
     'system': 'unmapped world rendering ui audio saves characters movement items combat campaigns arts ai npcs mounts',
     'grade': 'excluded S0 S1a S1b',
     'review': 'reviewed inferred',
     'scope': 'branch function',
-    'study': ('citation-review.tsv assessments-formats.json assessments-scripts.json assessments-routes.json '
-              'semantics.json assessments-combat.json assessments-log.json'),
+    'study': (
+        'citation-review.tsv assessments-formats.json assessments-scripts.json assessments-routes.json '
+        'semantics.json assessments-combat.json assessments-log.json'
+    ),
     'mode': 'ordinary fixture isolated unknown',
     'campaign': 'ancaria underworld',
     'file': 'startcode funkcode questcode questpoolcode vectoren defpos',
@@ -94,6 +98,43 @@ def project(db, name, query):
                 raise ValueError(f'Unreviewed value in {name}.{key}')
 
 
+# Scope is the script tree, model, stream or build. IDs alone are not unique.
+LABELS = {
+    'hero': "SELECT '',hero_type,hero_name FROM catalogue.hero",
+    'body': "SELECT '',body,CASE body WHEN 6 THEN 'Vampiress — Day' WHEN 7 THEN 'Vampiress — Night' ELSE hero_name END FROM catalogue.hero",
+    'model': "SELECT '',model,body_name FROM catalogue.hero",
+    'animation': 'SELECT model,animation,animation_name FROM catalogue.hero_animation',
+    'skill': "SELECT '',id,name FROM catalogue.skill",
+    'creature': "SELECT '',type,name FROM catalogue.creatures",
+    'item': "SELECT '',type,name FROM catalogue.item",
+    'equipment': "SELECT '',type,author_name FROM catalogue.equipment_descriptor",
+    'quest': 'SELECT tree,id,title FROM catalogue.quest',
+    'procedure': "SELECT tree,vector,name FROM catalogue.procedure WHERE name NOT LIKE 'ToDo:%'",
+    'location': 'SELECT stream,offset,label FROM catalogue.destination',
+    'function': """SELECT build,address,best_name FROM native.progress_identity
+                   WHERE grade='S1b' AND best_name NOT LIKE 'sub_%'""",
+    'purpose': """SELECT 'linux1002',address,scope || ': ' || json_extract(record,'$.title')
+                  FROM native.progress_claim""",
+}
+
+
+def add_labels(db):
+    db.execute(
+        'CREATE TABLE labels(kind TEXT,scope TEXT,id INTEGER,label TEXT, PRIMARY KEY(kind,scope,id,label)) STRICT, WITHOUT ROWID'
+    )
+
+    def rows():
+        for kind, query in LABELS.items():
+            for scope, key, label in db.execute(query):
+                if not label or not label.strip() or len(label) > 160:
+                    continue
+                if not label.isprintable() or re.search(r'[/\\@<>]', label):
+                    continue
+                yield kind, scope, key, label.strip()
+
+    db.executemany('INSERT INTO labels VALUES(?,?,?,?) ON CONFLICT DO NOTHING', rows())
+
+
 def export(native, catalogue, output):
     if output.exists():
         raise FileExistsError(output)
@@ -114,7 +155,8 @@ def export(native, catalogue, output):
             db.execute('CREATE INDEX sites ON script_site(tree,file,offset)')
             db.execute('CREATE INDEX calls ON procedure_edge(tree,caller)')
             db.execute('CREATE INDEX vectors ON procedure(tree,vector)')
-            db.execute('PRAGMA user_version=1')
+            add_labels(db)
+            db.execute('PRAGMA user_version=2')
         output.hardlink_to(candidate)
 
 

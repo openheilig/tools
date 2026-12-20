@@ -74,6 +74,23 @@ class ExplorerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.page('/heroes?hero=999')
 
+    def test_scoped_name_search_and_numeric_fallback(self):
+        for url, text in [
+            ('/heroes?hero=6', 'Vampiress — Night'),
+            ('/heroes?hero=6', 'Vampiress — Day'),
+            ('/names?kind=skill&q=weapon', 'Weapon Lore'),
+            ('/items?q=Feac%27s+Torso', 'q=4053'),
+            ('/quests?tree=20&q=PIRATEN', 'Piraten! · 32'),
+            ('/procedure?tree=20&vector=678', 'Piraten_Pferdehaendler'),
+            ('/functions?q=cEngine__InstanceActive', 'cEngine__InstanceActive'),
+            ('/animations?q=sera_idle_bh', 'SERA_IDLE_BH.GRN'),
+        ]:
+            with self.subTest(url=url):
+                self.assertIn(text, self.page(url))
+        self.assertEqual(explorer.label(self.db, 'hero', 999), '999')
+        self.assertNotIn('Piraten!', explorer.label(self.db, 'quest', 32, 999))
+        self.assertNotIn('<script>', self.page('/names?q=%3Cscript%3E'))
+
     def test_quest_chain_and_other_links(self):
         self.assertIn('vector=824', self.page('/quests?tree=20&q=32'))
         self.assertIn('vector=678', self.page('/procedure?tree=20&vector=824'))

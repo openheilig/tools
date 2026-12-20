@@ -66,6 +66,12 @@ checks the unpacked SHA-256, uses a temporary read-only copy and listens
 only on `127.0.0.1`. Use `--no-open` to print the URL without opening a
 tab, `--port 8778` to choose a port, and Ctrl-C to stop.
 
+Use **Names** to search by label or ID across heroes, creatures, equipment,
+skills, locations, scripts and research findings. Labels retain their source
+language. A location can be a destination identifier rather than a town
+name. Unknown entries keep their IDs. Procedure vectors are local to a
+tree, and a branch finding does not describe the entire function.
+
 Open **Heroes** to follow a campaign tree or animation body. Select a
 quest, item or motion to see its map. Each branch opens a related record
 or filtered list. The center jumps to the tables, which retain every link
@@ -75,7 +81,7 @@ stack beneath the center.
 Start with **Stair command remapping** on the overview to compare the
 three documented addresses. Follow callers and callees by clicking their
 addresses. Function search accepts addresses, builds, source hash fragments
-and the six documented roles, not original symbols. Under **Quests**, choose
+and identified names or documented purposes. Under **Quests**, choose
 tree 20 and search for 32, then follow 824 → 678 → 677. Select an item set
 or an animation ID to find other items or motion slots that share it.
 
@@ -87,7 +93,7 @@ snapshots of the native index and schema 29 catalogue. Use a new output
 path outside the repositories. Neither source database is a release file.
 
 The export keeps numerical IDs and offsets, source hashes, classification
-reasons, grades and reviewed identifiers. It omits paths, original names,
+reasons, grades, scoped names and research titles. It omits paths,
 dialogue, book text, raw annotations, code, search indexes and save data.
 It is a selection of relations, not a backup or a replacement for the
 private tools. Review the output separately before distribution.

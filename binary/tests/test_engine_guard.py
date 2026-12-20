@@ -219,6 +219,10 @@ class EngineGuardTests(unittest.TestCase):
         source.unlink()
         self.doctor('--repo', 'tools', 'graft', ok=False)
 
+    def test_harness_warns_without_requiring_fork_or_rebuilding(self):
+        self.assertIn(b'Graft', self.doctor('harness'))
+        self.assertFalse((self.root.parent / 'graft-gdscript').exists())
+
     def test_missing_local_fork_warns_on_startup_but_fails_explicit_refresh(self):
         self.assertIn(b'Graft research: unavailable', self.doctor('startup'))
         self.doctor('graft', '--refresh', ok=False)

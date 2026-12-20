@@ -275,7 +275,11 @@ def render_chart(out_png, out_svg, metrics):
                  fontweight="bold" if bold else "normal")
 
     text(.045, .963, "OpenHeilig  /  Recovery, implementation and retail parity", 17, bold=True)
-    text(.045, .914, f"Generated {date.today()}   ·   Each measure has a different scope. There is no overall completion score.", 10, MUTED)
+    snapshot = metrics['entries'][-1] if metrics['entries'] else None
+    caption = f"Generated {date.today()}   ·   No overall completion score."
+    if snapshot and (graft := snapshot.get('graft')):
+        caption = f"Graft {graft['date']}: {evidence.graft_summary(graft['repositories'])} files including metadata   ·   No overall completion score."
+    text(.045, .914, caption, 10, MUTED)
     text(.045, .839, "100% accounted for", 23, FULL, True)
     text(.045, .778, f"{total:,} retained records across eight builds", 11, bold=True)
     text(.045, .743, f"{metrics['executable']:,} executable entries + {metrics['imports']:,} external imports", 10)
@@ -293,7 +297,6 @@ def render_chart(out_png, out_svg, metrics):
         _row(ax, y, n, count, 100 * n / count)
     _labels(ax, [(y, f"{label}   {n:,} / {count:,}") for y, (label, n, count) in enumerate(reversed(rows))])
 
-    snapshot = metrics['entries'][-1] if metrics['entries'] else None
     semantic_note = "No versioned semantic inventory available."
     identity_note = "Earlier inventories did not distinguish structural identity from purpose."
     implementation_note = "Queue units, not game coverage:  " + metrics["workload"]

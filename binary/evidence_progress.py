@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import sys
 
 import research_corpus
@@ -55,6 +56,31 @@ def percent(n, total):
     if 0 < n * 1000 < total:
         return '<0.1%'
     return f'{100*n/total:.1f}%' if n not in (0, total) else ('100%' if n else '0%')
+
+
+def graft_summary(repositories):
+    require(set(repositories) == {'engine', 'research', 'tools'}, 'incomplete Graft inventory')
+    for row in repositories.values():
+        require(type(row['current']) is int and type(row['total']) is int
+                and 0 <= row['current'] <= row['total'] and row['total'] > 0, 'invalid Graft file counts')
+    current = sum(row['current'] for row in repositories.values())
+    total = sum(row['total'] for row in repositories.values())
+    return f'{current:,}/{total:,}' + (' (100%)' if current == total else '')
+
+
+def measure_graft():
+    launcher = ROOT.parents[3] / 'graft-gdscript/workspace'
+    report = json.loads(subprocess.check_output([launcher, 'report', '--json'], timeout=30))
+    inventory = report['coverage']['inventory']
+    repositories = inventory['repositories']
+    graft_summary(repositories)
+    require(all(row['current'] == row['total'] for row in repositories.values())
+            and inventory['current'] == inventory['total'] == inventory['classified']
+            and not report['freshness']['supplement']['removed']
+            and not report['freshness']['research']['removed']
+            and all(not row['removed'] for row in report['freshness']['code'].values()),
+            'incomplete Graft file inventory; rebuild the local graph before recording coverage')
+    return dict(date=str(date.today()), repositories=repositories)
 
 
 def advance(history, current):
@@ -268,11 +294,12 @@ TABLES = {
     'progress_lead': 'address INTEGER,line INTEGER,finding TEXT,PRIMARY KEY(address,line)',
     'progress_file': 'path TEXT PRIMARY KEY,sha256 TEXT',
     'progress_context': 'kind TEXT,id TEXT,status TEXT,evidence TEXT,PRIMARY KEY(kind,id)',
+    'progress_graft': 'repository TEXT PRIMARY KEY,current INTEGER,total INTEGER,measured TEXT',
     'progress_history': 'sequence INTEGER PRIMARY KEY,snapshot TEXT',
 }
 
 
-def collect(db):
+def collect(db, graft):
     versions, behaviours, claims, topics, files, bindings = inventory()
     specs = primary_claims(claims)
     sha, native, identities = owners(db, specs, correspondences(db, bindings))
@@ -325,6 +352,11 @@ def collect(db):
         [('queue', u['id'], u['status'], encode(u['evidence'])) for u in queue['units']] +
         [('scenario', s['name'], 'repeat only', encode(s)) for s in scenarios] +
         [('regression', r['id'], r['status'], encode(r)) for r in regressions])
+    tables['progress_graft'] = []
+    if graft:
+        graft_summary(graft['repositories'])
+        tables['progress_graft'] = sorted((name, row['current'], row['total'], graft['date'])
+                                          for name, row in graft['repositories'].items())
     snapshot = dict(version=versions, date=str(date.today()), groups=groups, corpus=corpus,
                     cohort=[digest([sha, [(a, r[2:5]) for a, r in native.items()], sorted(topics)]),
                             digest(sorted((k, b['system'], b['title']) for k, b in behaviours.items()))],
@@ -334,6 +366,8 @@ def collect(db):
                     leads=len(tables['progress_lead']), links=len(links), source=digest(tables),
                     differences=sum(b['difference'] for b in behaviours.values()),
                     contexts=Counter(r[0] for r in tables['progress_context']))
+    if graft:
+        snapshot['graft'] = graft
     snapshot['digest'] = digest({k: v for k, v in snapshot.items() if k != 'date'})
     return tables, snapshot
 
@@ -350,12 +384,15 @@ def history():
     return entries
 
 
-def sync(write=False):
+def sync(write=False, refresh_graft=False):
+    # Measure before opening the writer. Graft reads this DB; the dashboard is itself indexed.
+    measured = measure_graft() if refresh_graft else None
     mode = 'rw' if write else 'ro'
     with sqlite3.connect(DB.as_uri() + '?mode=' + mode, uri=True) as db:
         db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
-        tables, current = collect(db)
         previous = history()
+        graft = measured or (previous[-1].get('graft') if previous else None)
+        tables, current = collect(db, graft)
         if write and db.execute("SELECT 1 FROM sqlite_master WHERE name='progress_history'").fetchone():
             retained = [row[0] for row in db.execute('SELECT snapshot FROM progress_history ORDER BY sequence')]
             require(retained == [encode(s) for s in previous[:len(retained)]], 'history diverged; preserve and reconcile both copies')
@@ -482,6 +519,14 @@ def dashboard(entries):
         g = groups[system]
         cells = [cell(g['S'], i) for i in (3, 4, 5)] + [cell(g['I'], i) for i in (2, 3, 4, 5)]
         lines.append('| ' + ' | '.join([system, *identity_cells(g), *cells, str(g['I']['unknown'])]) + ' |')
+    if graft := current.get('graft'):
+        repos = graft['repositories']
+        split = ' · '.join(f"{name} {row['current']:,}/{row['total']:,}" for name, row in sorted(repos.items()))
+        lines += ['', '### Graft file coverage', '',
+                  f"**{graft_summary(repos)}** eligible files at the {graft['date']} index snapshot. {split}.", '',
+                  'This counts hash-matched files across the three private integrations, including metadata-only '
+                  'records. It excludes the separate private allowlist. It does not measure resolved links, '
+                  'native ownership, understanding or parity. Run `./doctor graft` for live coverage.']
     lines += ['', '### Inventory history', '',
               'Compare within a version. A version change can add units without a regression. '
               'Full cumulative counts, review status and byte weights for each subsystem are in the history file.', '',
@@ -543,12 +588,15 @@ def gaps():
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('sync', 'check', 'gaps', 'corpus'))
+    parser.add_argument('--graft', action='store_true', help='record current repository file coverage during sync')
     parser.add_argument('--owner', type=lambda s: int(s, 0), help='show all candidate references for this Linux owner')
     parser.add_argument('--finding', help='show one finding, including suffixes such as 0b')
     try:
         args = parser.parse_args()
         action = args.action
-        entries = sync(action == 'sync')
+        if args.graft and action != 'sync':
+            parser.error('--graft requires sync')
+        entries = sync(action == 'sync', args.graft)
         print('Evidence:', entries[-1]['digest'][:12], 'snapshots:', len(entries))
         if action == 'check':
             check_dashboard(entries)
@@ -569,5 +617,5 @@ if __name__ == '__main__':
                     result = db.execute('SELECT path,kind,units FROM progress_document ORDER BY path')
                 for row in result:
                     print(*row, sep=chr(9))
-    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
+    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error, subprocess.SubprocessError) as error:
         sys.exit(f'Progress refused: {error}')

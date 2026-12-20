@@ -6,6 +6,10 @@ and check the findings log. A pass applies only to the comparison performed.
 Neither a deterministic replay nor an unchanged image-difference baseline
 establishes retail parity.
 
+Shell wrappers using [harness.sh](../harness.sh) report the local graph
+snapshot during preflight. This is navigation context only. Index coverage
+does not qualify a reference run or clear a parity difference.
+
 | Tool | Gate |
 |---|---|
 | `verify_ref.py` | Python reference output for the engine's `verify.gd` — the two are diffed byte for byte. |

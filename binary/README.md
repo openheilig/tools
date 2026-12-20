@@ -160,6 +160,22 @@ to one repository. Startup refreshes the private indexes using the sibling
 Graph failures warn on startup. `./doctor graft --refresh` rebuilds and
 fails on errors. No NAS or model is required.
 
+The December 20 combined index covers **1,538/1,538 files**: 1,237 engine,
+82 research and 219 tools. Structural Graft covers 586 engine and 197 tools
+files. The research graph adds 78 research documents and 677 other records
+at file level. Five approved controls, including the ignored queue, are
+outside the denominator. The 75-file SQLite research corpus excludes the
+generated dashboard and two histories. Counts describe the integrations,
+not public siblings, archives, installs or every symbol and reference.
+
+A file is current only if its indexed digest matches the current file.
+`workspace report --json` exposes `coverage.inventory.repositories` with
+`current` and `total` per repository. The unscoped `./doctor graft` also
+checks native document and code bindings, removed files and graph inputs.
+A scoped engine or tools check tests structural code only. The shared
+shell harness preflight reports drift without requiring a rebuild or
+granting permission to launch.
+
 The project launcher and MCP use the local Godot-enabled fork. Source counts
 include tracked and non-ignored untracked files. GDScript, scene, resource
 and shader files are expected alongside Python, shell, GLSL, C, headers
@@ -170,8 +186,11 @@ payloads are not indexed. Use `research_coverage` for classification and drift.
 
 `research_resolution` shows why a source or native citation was classified.
 `workspace resolution source --status ambiguous` lists candidate paths;
-`workspace resolution citation --status unresolved` lists addresses without
-an established type. Run these from the sibling `graft-gdscript` checkout
+`workspace resolution citation --status unresolved` includes seven rows at
+six i386 `.text` locations without an owner. `rel32_call_candidates` counts
+possible E8 encodings in that exact staged image, not decoded instructions
+or observed calls. Zero cannot rule out indirect references. Do not apply
+ARM branch decoding to this image. Run these from the sibling `graft-gdscript` checkout
 with `./workspace`. `./doctor graft --refresh` updates the snapshot.
 
 Function-owner matches and address types are separate. A verified data
@@ -198,11 +217,24 @@ atomically. It never adopts a legacy profile or deletes data.
 
 ## Evidence inventory maintenance
 
-From the integrated tools checkout, run `python3 -B binary/evidence_progress.py sync`
-then `python3 -B binary/progress_report.py`. Run `../../../../doctor progress`
-to check local work before committing. Normal doctor and startup also verify
-the inventories, links, history, database and chart snapshot IDs. The harness
-preflight remains independent. Repeat sync after rebuilding `native.sqlite`.
+From the integrated tools checkout, refresh in this order:
+
+```sh
+~/Projects/graft-gdscript/workspace build
+python3 -B binary/evidence_progress.py sync --graft
+python3 -B binary/progress_report.py
+../../../../doctor graft --refresh
+../../../../doctor progress
+```
+
+The first build inventories current files. It may show stale native bindings
+until sync refreshes the derived `progress_*` tables in `native.sqlite`.
+`--graft` records the measured file counts and date in `progress_graft`
+and the coverage history. Plain `sync` preserves the last dated measurement
+without needing the fork. The dashboard and database are graph inputs, so
+rebuild once more after rendering. Never replace the native index with a
+bare corpus build. Normal doctor and startup verify the evidence, history
+and chart snapshot IDs. Harness preflight remains independent of those gates.
 
 The two versioned inputs are `research/engine/semantics.json` and
 `engine/docs/behaviours.json`. Increment the corresponding version when changing

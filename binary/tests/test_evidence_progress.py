@@ -15,6 +15,18 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(ep.percent(0, 25), '0%')
         self.assertNotEqual(ep.percent(1, 15000), '0%')
 
+    def test_graph_snapshot_is_weighted_and_never_rounds_a_gap_to_full(self):
+        counts = {'engine': {'current': 1998, 'total': 1999}, 'tools': {'current': 1, 'total': 1},
+                  'research': {'current': 2, 'total': 2}}
+        note = ep.graft_summary(counts)
+        self.assertIn('2,001/2,002', note)
+        self.assertNotIn('100%', note)
+        counts['engine']['current'] = 1999
+        self.assertIn('2,002/2,002 (100%)', ep.graft_summary(counts))
+        counts['tools']['total'] = 0
+        with self.assertRaises(ValueError):
+            ep.graft_summary(counts)
+
     def test_ordinary_and_qualified_are_not_inferred_from_files(self):
         row = dict(id='arrival', level=3, review='inferred', implementation='engine/a.gd',
                    evidence='engine/results.md', mode='fixture', test='engine/tools/movement_input_check.gd',

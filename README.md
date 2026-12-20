@@ -8,6 +8,13 @@ The project uses the `LD_PRELOAD` shims to drive the retail game.
 Retail readers need files from an install you own. Synthetic tests and the
 recovery tools can run without launching the game. No game data is bundled.
 
+**Private workspace, 2026-12-20:** Run `./doctor graft` at the workspace
+root for live [file coverage](binary/README.md#local-source-graph).
+The three integrations have 1,538 indexed files, including metadata.
+Only 197 of the 219 tools files are structural code; the other 22 are
+covered by the research graph. The [evidence refresh](binary/README.md#evidence-inventory-maintenance)
+records a separate dated count in the dashboard and relations database.
+
 This checkout also holds private operational tooling. Check the
 [public tools repository](https://github.com/openheilig/tools) for what ships.
 Machine-specific NAS settings and raw evidence stay here; a public tool with
@@ -133,6 +140,10 @@ Start with explicit-input readers such as `formats/pak.py`,
 `binary/ehframe_funcs.py` and `binary/xrefs.py`; read each usage/header and
 supply your own files. Do not copy our private install, launcher, captures or
 databases to make a corpus-specific recipe run.
+
+Shell wrappers using `harness.sh` run the offline branch and routing
+preflight. They report Graft freshness without rebuilding or requiring
+a graph. The native release check remains independent.
 
 The integrated harness isolates new outputs in `evidence/runs/` and
 refuses the old fixed-path capture observer. Do not use manual legacy

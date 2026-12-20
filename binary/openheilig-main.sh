@@ -17,7 +17,7 @@ if [ ! -r "$PROFILE" ]; then
     exit 1
 fi
 cd "$ROOT"
-GRAFT_HOME=$(dirname "$(dirname "$ROOT")")/graft-gdscript
+GRAFT_HOME=$(/usr/bin/dirname -- "$(/usr/bin/dirname -- "$ROOT")")/graft-gdscript
 export PATH="$GRAFT_HOME/bin:$PATH" OPENHEILIG_PRIVATE="$ROOT"
 /usr/bin/python3 -IB "$BINARY/engine_guard.py" startup >&2
 export SACRED_PORT="$ROOT/work/m001-oracle/engine"

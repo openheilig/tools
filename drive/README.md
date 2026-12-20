@@ -4,6 +4,12 @@
 **Purpose:** Play the retail game from a script and capture what it drew, so runs can be
 compared against each other rather than against memory.
 
+The shared shell [preflight](../harness.sh) reports current repository
+file coverage offline. A missing or stale graph is advisory, not a capture
+failure. Keep new runs in `evidence/runs/`. The private native launch pause
+is separate: neither complete indexing nor the prepared Quest 37 reload
+authorizes a retail run.
+
 The retail input comes from `autopilot.so` in [../shim/](../shim/).
 The historical `session.sh` harness sends a shared subset of the script
 grammar to retail and the port. The native runner has its own stricter

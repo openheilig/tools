@@ -221,26 +221,42 @@ def reviewed_patch(base, tip, paths):
     return patch, hashlib.sha256(context + patch).hexdigest()
 
 
-def research_report():
+def research_report(*, harness=False):
     try:
         result = subprocess.run([GRAFT_HOME / 'workspace', 'report', '--json'],
-                                capture_output=True, timeout=30, check=True)
+                                capture_output=True, timeout=3 if harness else 30, check=True,
+                                env={**ENV, 'OPENHEILIG_PRIVATE': str(PRIVATE)})
         report = json.loads(result.stdout)
         fresh = report['freshness']
         docs = fresh['research']
         counts = report['coverage']['documents']
         inventory = report['coverage']['inventory']
         resolution = report['coverage']['resolution']
-        current = (not any(fresh[group][k] for group in ('research', 'supplement', 'resolution_inputs')
-                           for k in ('added', 'removed', 'changed'))
+        matched, total = inventory['current'], inventory['total']
+        repositories = inventory['repositories']
+        complete = (matched == total == inventory['classified'] and set(repositories) == set(BRANCHES)
+                    and all(row['current'] == row['total'] > 0 for row in repositories.values()))
+        current = (complete and not any(fresh[group][k] for group in
+                   ('research', 'supplement', 'resolution_inputs', 'native_research', 'native_code')
+                   for k in ('added', 'removed', 'changed'))
+                   and not any(row[k] for row in fresh['code'].values() for k in ('changed', 'removed', 'unindexed'))
                    and not fresh['locations_changed']
                    and fresh['sqlite_input'] == 'current'
                    and all(v == 'current' for v in fresh['wiring_inputs'].values()))
+        summary = ', '.join(f"{name} {row['current']}/{row['total']}" for name, row in repositories.items())
+        print(f"Graft files: {matched}/{total}{' (100%)' if complete else ''} including metadata; {summary}")
+        if harness:
+            print(f"Navigation: {'fresh' if current else 'stale; run ./doctor graft'}; not launch authorization")
+            return current
         print(f"Graft research: {'fresh' if current else 'stale'}; "
               f"{docs['current']} current documents ({counts}); SQLite: {fresh['sqlite_input']}")
         print(f"Graft inventory: {inventory['classified']} classified; {inventory['categories']}")
         print(f"Resolution: {inventory['private_documents']} private documents; "
               f"citation types {resolution['address_types']}; sources {resolution['source']}")
+        print(f"Native .text gaps: {resolution['address_types'].get('code-gap', 0)} citations at "
+              f"{report['coverage']['native_gaps']} addresses; source categories {resolution['source_categories']}")
+        if any(fresh[group][k] for group in ('native_research', 'native_code') for k in ('added', 'removed', 'changed')):
+            print('Native relations stale: sync evidence and regenerate the dashboard before the final Graft refresh.')
         return current
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f'Graft research: unavailable ({error})')
@@ -272,7 +288,7 @@ def graft_report(name):
         return False
     coverage = ', '.join(f'{ext}={count}' for ext, count in sorted(uncovered.items()))
     state = f'stale ({len(stale)}): {sorted(stale)[0]}' if stale else 'fresh'
-    print(f'Graft {name}: {state}; code graph {len(indexed)}/{len(files)}; other formats: {coverage or "none"}')
+    print(f'Graft {name}: {state}; structural code {len(indexed)}/{len(expected)}; other formats: {coverage or "none"}')
     return not stale
 
 
@@ -307,6 +323,8 @@ def main():
                 require(storage_path(STORE).is_dir(), 'NAS cold store unavailable')
             return
         print(f'Optional NAS: {NAS_PROJECT} (not probed; ./doctor nas --check)', flush=True)
+    if op == 'harness':
+        research_report(harness=True)
     if op in (None, 'startup', 'graft'):
         if op == 'startup' or (op == 'graft' and args.refresh):
             try:

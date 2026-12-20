@@ -4,6 +4,11 @@
 **Purpose:** Answer what static tools cannot: whether a mechanism is used, what the engine
 really reads, and what it does when a read comes up short.
 
+Use [Graft](../binary/README.md#local-source-graph) to locate a harness or
+citation. The shell preflight reports graph freshness, not debugger readiness.
+The staged Linux image is i386; search results and possible direct-call
+encodings do not establish breakpoint ownership in an installed build.
+
 The shell harnesses use fresh private scratch and profile copies. They still
 require separate native authorization. `save_patch.py` and `patch_1002.py` work on files, not a running
 game. Use separate private output copies. `altest.c` tests the audio device

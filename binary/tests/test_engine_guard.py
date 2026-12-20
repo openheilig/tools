@@ -207,12 +207,20 @@ class EngineGuardTests(unittest.TestCase):
             for p in files]}))
         (repo / 'note.md').write_text('not code')
         self.assertIn(b'.md=1', self.doctor('--repo', 'tools', 'graft'))
+        script = repo / 'counter.gd'
+        script.write_text('func advance(): pass\n')
+        self.assertIn(b'counter.gd', self.doctor('--repo', 'tools', 'graft', ok=False))
+        script.unlink()
         source = repo / 'binary/example.py'
         source.write_text('modified')
         self.assertIn(b'stale', self.doctor('--repo', 'tools', 'graft', ok=False))
         self.doctor('startup')
         source.unlink()
         self.doctor('--repo', 'tools', 'graft', ok=False)
+
+    def test_missing_local_fork_warns_on_startup_but_fails_explicit_refresh(self):
+        self.assertIn(b'Graft research: unavailable', self.doctor('startup'))
+        self.doctor('graft', '--refresh', ok=False)
 
     def test_offline_nas_discovery_never_probes_or_creates_the_share(self):
         module = self.guard.parent.parent / 'system/restore_cold_unit.py'

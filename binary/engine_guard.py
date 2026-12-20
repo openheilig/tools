@@ -16,6 +16,7 @@ import tempfile
 SCRIPT = Path(__file__).resolve()
 PRIVATE = SCRIPT.parents[4]
 ORACLE = PRIVATE / 'work/m001-oracle'
+GRAFT_HOME = PRIVATE.parents[1] / 'graft-gdscript'
 BRANCHES = {'engine': 'integration/engine-4.8', 'research': 'integration/research', 'tools': 'integration/tools'}
 MAIN = 'refs/heads/main'
 UPSTREAM = 'refs/remotes/origin/main'
@@ -220,7 +221,28 @@ def reviewed_patch(base, tip, paths):
     return patch, hashlib.sha256(context + patch).hexdigest()
 
 
+def research_report():
+    try:
+        result = subprocess.run([GRAFT_HOME / 'workspace', 'report', '--json'],
+                                capture_output=True, timeout=30, check=True)
+        report = json.loads(result.stdout)
+        fresh = report['freshness']
+        docs = fresh['research']
+        counts = report['coverage']['documents']
+        current = (not any(docs[k] for k in ('added', 'removed', 'changed'))
+                   and fresh['sqlite_input'] == 'current'
+                   and all(v == 'current' for v in fresh['wiring_inputs'].values()))
+        print(f"Graft research: {'fresh' if current else 'stale'}; "
+              f"{docs['current']} current documents ({counts}); SQLite: {fresh['sqlite_input']}")
+        return current
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print(f'Graft research: unavailable ({error})')
+        return False
+
+
 def graft_report(name):
+    if name == 'research':
+        return research_report()
     repo = ORACLE / name
     graph = repo / 'graft/.graph/wiring.json'
     try:
@@ -230,7 +252,8 @@ def graft_report(name):
         files = {os.fsdecode(p) for p in paths.split(b'\0') if p and not p.startswith(b'graft/')}
         uncovered = Counter(Path(p).suffix or 'other' for p in files - indexed.keys())
         # Only require the source formats covered by this workspace's structural build.
-        expected = {p for p in files if Path(p).suffix in {'.py', '.sh', '.glsl', '.c', '.h', '.java'}}
+        formats = {'.py', '.sh', '.glsl', '.c', '.h', '.java', '.gd', '.gdshader', '.gdshaderinc', '.tscn', '.tres', '.godot'}
+        expected = {p for p in files if Path(p).suffix.lower() in formats}
         stale = expected - indexed.keys()
         for path, digest in indexed.items():
             source = repo / path
@@ -257,7 +280,8 @@ def main():
     sub.add_parser('nas', help='print the configured NAS project path without connecting').add_argument(
         '--check', action='store_true', help='require the mounted private cold store; never mount it')
     sub.add_parser('progress', help='check evidence, relations and dashboard, including local edits')
-    sub.add_parser('graft', help='check local graph hashes and report unindexed formats')
+    sub.add_parser('graft', help='check code, research and SQLite freshness').add_argument(
+        '--refresh', action='store_true', help='rebuild the private code and research graphs first')
     sub.add_parser('retention', help='report work, evidence and scratch inventory drift; never delete').add_argument(
         '--refresh', action='store_true', help='inventory current workspace roots without following links')
     sub.add_parser('review', help='print proposed public patch and approval digest').add_argument('paths', nargs='+')
@@ -277,10 +301,17 @@ def main():
             return
         print(f'Optional NAS: {NAS_PROJECT} (not probed; ./doctor nas --check)', flush=True)
     if op in (None, 'startup', 'graft'):
+        if op == 'startup' or (op == 'graft' and args.refresh):
+            try:
+                subprocess.run([GRAFT_HOME / 'workspace', 'build'], check=True, timeout=300,
+                               env={**ENV, 'OPENHEILIG_PRIVATE': str(PRIVATE)}, stdout=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError) as error:
+                require(op == 'startup', f'Graft refresh failed: {error}')
+                print(f'Graft refresh warning: {error}', file=sys.stderr)
         targets = [args.repo] if args.repo else BRANCHES
         fresh = all([graft_report(name) for name in targets])
         if op == 'graft':
-            require(fresh, 'refresh Graft from work/m001-oracle; see MAP.md')
+            require(fresh, 'run ./doctor graft --refresh; see MAP.md')
             return
     if op in (None, 'startup', 'retention'):
         command = [sys.executable, '-B', SCRIPT.with_name('retention.py')]

@@ -155,14 +155,16 @@ there and 29 of 2413 are in `sacred_orig`. Verify original-build citations on
 
 `./doctor graft` checks the private worktrees against Graft's indexed file
 hashes, including local edits. `./doctor --repo tools graft` limits the check
-to one repository. Ordinary doctor and startup report drift without requiring
-Graft or rebuilding the graph. Refresh by querying the private workspace
-or follow the rebuild instructions in the private MAP.md.
+to one repository. Startup refreshes the private indexes using the sibling
+`graft-gdscript` checkout. Ordinary doctor reports drift without rebuilding.
+Graph failures warn on startup. `./doctor graft --refresh` rebuilds and
+fails on errors. No NAS or model is required.
 
-Counts include tracked and non-ignored untracked files. The check expects
-Python, shell, GLSL, C, headers and Java. Files outside the graph are grouped
-by extension; a fresh graph does not mean coverage of GDScript or research
-documents. Use Godot LSP and the research catalogue for those.
+The project launcher and MCP use the local Godot-enabled fork. Source counts
+include tracked and non-ignored untracked files. GDScript, scene, resource
+and shader files are expected alongside Python, shell, GLSL, C, headers
+and Java. The separate `research_query` tool searches Markdown, TSV, JSON,
+native citations and linked symbols. Use `research_coverage` for details.
 
 ## Private retention reporting
 

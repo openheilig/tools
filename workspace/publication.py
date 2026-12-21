@@ -106,11 +106,16 @@ def current_patch(repo, checkout, private, base, tip, env, private_text):
         entries = []
         for path in selected:
             if path not in after:
-                moves = [n for n in additions if n.split('/')[0] == path.split('/')[0]
-                         and Path(n).name == Path(path).name]
-                if len(moves) != 1 or not path.startswith(('checks/', 'probes/', 'engine/')):
+                roots = ('checks/', 'probes/') if repo == 'engine' else ('engine/',)
+                moves = [n for n in additions if n.startswith(roots) and Path(n).name == Path(path).name]
+                if len(moves) != 1 or not path.startswith(roots):
                     raise ValueError(f'unpaired public deletion: {path}')
-                additions.remove(moves[0])
+                target = moves[0]
+                if path.endswith('.gd.uid') and before[path] != after[target]:
+                    raise ValueError(f'changed resource identity: {path}')
+                if path.endswith('.gd') and before.get(path + '.uid') != after.get(target + '.uid'):
+                    raise ValueError(f'mismatched resource move: {path}')
+                additions.remove(target)
                 entries.append(f'0 {"0"*40}\t{path}\0')
                 continue
             mode, oid = after[path]

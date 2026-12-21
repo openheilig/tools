@@ -288,11 +288,18 @@ class EngineGuardTests(unittest.TestCase):
         old = self.dev / 'checks'
         old.mkdir()
         (old / 'walk_check.gd').write_text('extends Node\n')
+        (old / 'source_probe.gd').write_text('extends Node\n')
+        (old / 'source_probe.gd.uid').write_text('uid://original\n')
         self.git(self.dev, 'add', 'checks')
         self.record(self.dev, 'old check')
         self.git(self.dev, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
         (old / 'ui').mkdir()
         (old / 'walk_check.gd').rename(old / 'ui/walk_check.gd')
+        probes = self.dev / 'probes/armalion'
+        probes.mkdir(parents=True)
+        for file in ('source_probe.gd', 'source_probe.gd.uid'):
+            (old / file).rename(probes / file)
+        self.git(self.dev, 'add', 'probes')
         (self.dev / 'README.md').write_text('Godot 4.8 stable\n')
         (self.dev / 'draft.md').write_text('internal working notes\n')
         self.git(self.dev, 'add', 'checks', 'README.md', 'draft.md')
@@ -300,6 +307,7 @@ class EngineGuardTests(unittest.TestCase):
         review = self.doctor('review', '--current')
         self.assertIn(b'checks/ui/walk_check.gd', review)
         self.assertIn(b'checks/walk_check.gd', review)
+        self.assertIn(b'probes/armalion/source_probe.gd.uid', review)
         self.assertIn(b'Godot 4.8 stable', review)
         self.assertNotIn(b'internal working notes', review)
         self.doctor('review', '--current', 'README.md', ok=False)

@@ -340,7 +340,10 @@ def render_chart(out_png, out_svg, metrics):
     text(.045, .032, f"Inventory {fingerprint[:12]}    /    I2 functional    /    I3 integrated    /    I4 regression tested    /    I5 retail verified", 8, MUTED)
     fig.savefig(out_png, facecolor="white", metadata={'Description': fingerprint})
     if out_svg:
-        fig.savefig(out_svg, facecolor="white")
+        # Identical approved inputs must not invalidate the publication digest on every render.
+        with matplotlib.rc_context({'svg.hashsalt': fingerprint}):
+            fig.savefig(out_svg, facecolor="white", metadata={'Date': None})
+        out_svg.write_text(''.join(line.rstrip() + '\n' for line in out_svg.read_text().splitlines()))
     plt.close(fig)
     return None
 

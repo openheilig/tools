@@ -48,6 +48,9 @@ def main():
     runtime = Path(args.runtime).resolve()
     if not (project / "project.godot").is_file():
         raise SystemExit("Godot project is missing")
+    version = subprocess.check_output(['godot', '--version'], text=True, timeout=10).strip()
+    if version != '4.8.stable' and not version.startswith('4.8.stable.'):
+        raise SystemExit(f'Godot 4.8 stable required; found {version}')
     runtime.mkdir(parents=True, exist_ok=True)
     try:
         probe = socket.create_connection(("127.0.0.1", args.port), timeout=0.2)

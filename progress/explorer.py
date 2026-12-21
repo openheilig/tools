@@ -1,0 +1,734 @@
+"""Browse the OpenHeilig portable relations snapshot locally. Python 3.11+."""
+
+import argparse
+import gzip
+import hashlib
+import sqlite3
+import tempfile
+import webbrowser
+from contextlib import closing, contextmanager
+from html import escape
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit
+
+ARCHIVE = 'openheilig-relations.sqlite.gz'
+RESEARCH = Path(__file__).resolve().parent.parent.parent / 'research'
+SHA256 = '0f99a0dd1a80bd4f1a3606ea85ac1ab0d8b84d905a23edcf44dcbe2393590251'
+LIMIT = 30
+# Ship the six authored cross-build correspondences with this
+# snapshot so the downloaded script works alone. Tests check semantics.json.
+BUILDS = ('linux1002', 'win228eng', 'gold228-rus')
+MATCHES = {
+    'StartQuest lifecycle': (0x0825E2F2, 0x0046C160, 0x0046C540),
+    'Finish quest lifecycle': (0x0825FFE2, 0x0046CBE0, 0x0046CFC0),
+    'Ground-press fallback command': (0x080C6348, 0x006172C0, 0x00617640),
+    'Held-steering arithmetic': (0x08249872, 0x004FB7E0, 0x004FBBF0),
+    'Stair command remapping': (0x080C6172, 0x00617030, 0x006173B0),
+    'Mesh UV stream and diagonal offset': (0x08106E7A, 0x0040CA20, 0x0040CB60),
+}
+ROLES = {(b, a): role for role, addresses in MATCHES.items() for b, a in zip(BUILDS, addresses)}
+
+
+@contextmanager
+def database(path):
+    # Open only the verified copy, even if the input file is replaced during startup.
+    with tempfile.TemporaryDirectory(prefix='openheilig-') as folder:
+        copy = Path(folder) / 'snapshot.sqlite'
+        opener = gzip.open if path.suffix == '.gz' else open
+        digest = hashlib.sha256()
+        with opener(path, 'rb') as src, copy.open('xb') as out:
+            while block := src.read(1024 * 1024):
+                if out.tell() + len(block) > 110 * 1024 * 1024:
+                    raise ValueError('Snapshot exceeds the expected size')
+                digest.update(block)
+                out.write(block)
+        if digest.hexdigest() != SHA256:
+            raise ValueError('Expected the matching sanitized OpenHeilig relations snapshot')
+        yield copy.as_uri() + '?mode=ro&immutable=1'
+
+
+@contextmanager
+def connect(uri):
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.execute('PRAGMA query_only=ON')
+        db.create_function('fold', 1, str.casefold, deterministic=True)
+        yield db
+
+
+STYLE = """
+.graph{position:relative;display:grid;grid-template-columns:29% 42% 29%;align-items:center;margin:16px 0 24px;padding:0 2%;background:radial-gradient(ellipse at center,#203547,#121c26 75%);border:1px solid #334956;border-radius:10px}
+.graph svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke-width:1.6}
+.graph path{vector-effect:non-scaling-stroke;stroke:#488988}
+.graph path.right{stroke:#ad8955}
+.graph a{display:block;position:relative;background:#172832;padding:9px 14px;border:1px solid #488988;border-radius:6px;overflow-wrap:anywhere}
+.graph .right a{border-color:#ad8955;color:#f1ce92}
+.graph a:hover,.graph a:focus-visible{background:#294758;border-color:currentColor;text-decoration:none}
+.graph small{display:block;font:12px system-ui;letter-spacing:.06em;margin-bottom:3px}
+.graph .hub{grid-column:2;justify-self:center;text-align:center;border-radius:50%;width:156px;max-width:95%;aspect-ratio:1;display:grid;align-content:center;color:#f1ce92;border:1px solid #c39961;box-shadow:0 0 0 6px #15212b,0 0 0 7px #836e4b;background:#10171e;padding:5px}
+.graph .hub strong{font:18px Georgia,serif}.hub small:last-child{margin:8px 0 0;color:#86dcd7}
+.graph .branch{min-width:0;font:16px ui-monospace,monospace}
+.graph .branch a:before{content:"";position:absolute;top:calc(50% - 4px);right:-5px;width:8px;height:8px;border-radius:50%;background:currentColor}
+.graph .right a:before{left:-5px}
+#records{scroll-margin:12px}.maphead{display:flex;align-items:baseline;justify-content:space-between}
+*{box-sizing:border-box}body{margin:0;background:#10171e;color:#edf1ef;font:16px/1.5 system-ui,sans-serif}
+main,header{max-width:1120px;margin:auto;padding:0 4%}header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-top:22px;border-bottom:1px solid #394652}
+header b{font: bold 20px Georgia,serif;color:#f1ce92;letter-spacing:.025em}nav,form,.pager{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}nav a{padding:14px 0;color:#c4cfd5}nav [aria-current]{color:#f1ce92;box-shadow:inset 0 -2px}
+main{padding-bottom:60px}h1,h2{font:normal clamp(30px,4vw,48px)/1.12 Georgia,serif;margin:30px 0 12px;overflow-wrap:anywhere}h2{font-size:25px}p,small{color:#b4c3cd}p{max-width:78ch;margin:8px 0 18px}a{color:#86dcd7;text-decoration:none}a:hover{text-decoration:underline}:focus-visible{outline:3px solid #f3bf6b;outline-offset:2px}
+.stats,.pair{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:24px}.stats div{border-top:1px solid #52616a;padding-top:10px}.stats strong{font:36px Georgia;color:#f1ce92;display:block}.pair{grid-template-columns:1fr 1fr}.pair section{min-width:0}meter{width:100%;height:14px;accent-color:#86dcd7}meter::-webkit-meter-optimum-value{background:#75cac5}
+.scroll{overflow:auto}table{width:100%;text-align:left;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{padding:10px 12px;border-bottom:1px solid #2c3944}th{font-size:13px;color:#bdcbd5;background:#1a2530}tr:hover{background:#19232c}td a,code{font:15px ui-monospace,monospace}form,.pager{margin:20px 0}input,select,button{background:#192632;border:1px solid #4f6576;color:inherit;padding:10px;font:inherit;border-radius:4px;max-width:100%}input{flex:1;min-width:140px}button{background:#f1ce92;color:#182128;font-weight:600;cursor:pointer}
+@media(max-width:720px){.pair{grid-template-columns:1fr;gap:0}.stats{gap:8px}.stats strong{font-size:24px}nav{gap:12px;font-size:14px}.graph{display:flex;flex-direction:column;padding:14px;gap:12px}.graph svg{display:none}.graph .branch{width:95%;border-left:1px solid #488988;padding-left:14px}.graph .branch a:before{left:-5px}.graph .hub{margin-bottom:6px;width:100%;aspect-ratio:auto;border-radius:6px}.graph .right{border-color:#ad8955}input{flex-basis:100%}td,th{padding:9px 7px}}
+"""
+
+
+def link(path, label, **args):
+    return f'<a href="{path}?{escape(urlencode(args))}">{escape(str(label))}</a>'
+
+
+def function(build, address, variant='original'):
+    return link('/function', f'0x{address:08X}', build=build, address=address, variant=variant)
+
+
+def label(db, kind, key, scope='', fallback=None):
+    row = db.execute(
+        'SELECT label FROM labels WHERE kind=? AND scope=? AND id=? ORDER BY label LIMIT 1',
+        (kind, str(scope), key),
+    ).fetchone()
+    if row:
+        return f'{row[0]} · {key}'
+    return str(key) if fallback is None else fallback
+
+
+def script_label(db, kind, tree, key):
+    if kind == 'procedure' and key == 0:
+        return 'No procedure · 0'
+    direct = label(db, kind, key, tree, '')
+    if direct:
+        return direct
+    source, prefix = ('quest_hook', 'Entry hook') if kind == 'quest' else ('spawn_slot', 'Placeholder')
+    context = label(db, source, key, tree, '')
+    return f'{prefix}: {context}' if context else f'{kind.title()} {key}'
+
+
+def procedure(db, tree, vector):
+    if vector is None or vector == 0:
+        return '—'
+    return link('/procedure', script_label(db, 'procedure', tree, vector), tree=tree, vector=vector)
+
+
+def table(headers, rows):
+    body = ''.join(
+        '<tr>' + ''.join(f'<td>{x if x is not None else "—"}</td>' for x in row) + '</tr>' for row in rows
+    )
+    if not body:
+        return '<p>No matching records. Try another ID or clear the filters.</p>'
+    head = ''.join(f'<th>{escape(h)}</th>' for h in headers.split('|'))
+    return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def overview(db):
+    def count(query):
+        return db.execute('SELECT count(*) FROM ' + query).fetchone()[0]
+
+    total = count("functions WHERE variant='original'")
+    stats = [(total, 'Original records'), (count('edges'), 'Text references'), (count('builds'), 'Builds')]
+    result = '<h1>Research Explorer</h1><p>Follow a function across builds or trace a quest through its scripts. Search Names for catalogue labels, script identifiers and research findings.</p>'
+    result += (
+        '<div class="stats">'
+        + ''.join(f'<div><strong>{n:,}</strong>{label}</div>' for n, label in stats)
+        + '</div>'
+    )
+    result += '<div class="pair">'
+    for title, source, levels in [
+        (
+            'Linux gameplay functions',
+            'progress_owner WHERE excluded IS NULL',
+            [
+                (0, 'Recovered'),
+                (1, 'Identified'),
+                (2, 'Mapped'),
+                (3, 'Understood'),
+                (4, 'Verified'),
+                (5, 'Specified'),
+            ],
+        ),
+        (
+            'Engine behaviors',
+            'progress_behaviour WHERE 1',
+            [
+                (0, 'Assessed'),
+                (1, 'Partial'),
+                (2, 'Functional'),
+                (3, 'Integrated'),
+                (4, 'Regression tested'),
+                (5, 'Retail verified'),
+            ],
+        ),
+    ]:
+        n = count(source)
+        rows = []
+        for threshold, label in levels:
+            value = count(source + f' AND level >= {threshold}')
+            rows.append((label, f'{value:,}', f'<meter min="0" max="{n}" value="{value}"></meter>'))
+        result += f'<section><h2>{title}</h2>' + table(f'Threshold|Of {n:,}|Share', rows) + '</section>'
+    named = count("progress_identity WHERE grade='S1b'")
+    result += f'</div><p>Counts include higher grades and inferred assessments. Recovery does not mean game completion. Of the identified Linux functions, {named:,} have a documented purpose.</p>'
+    result += '<h2>Cross-build references</h2><p>Six documented correspondences. Select an address to explore its neighbors. Equal addresses alone do not establish identity.</p>'
+    result += table(
+        'Role|' + '|'.join(BUILDS),
+        (
+            (role, *(function(b, a) for b, a in zip(BUILDS, addresses)))
+            for role, addresses in MATCHES.items()
+        ),
+    )
+    result += '<h2>Original exports</h2>' + table(
+        'Build|Records|With text|Warnings|Unavailable',
+        (
+            (link('/functions', b, build=b), f'{n:,}', f'{n - missing:,}', warnings, missing)
+            for b, n, warnings, missing in db.execute(
+                "SELECT build,count(*),sum(availability='warned'),sum(availability='unavailable') FROM functions WHERE variant='original' GROUP BY build"
+            )
+        ),
+    )
+    return (
+        result
+        + '<p>Text counts include warnings. Supplements are separate variants. The archive contains no function bodies.</p>'
+    )
+
+
+def number(value):
+    n = int(value, 16 if value.lower().startswith('0x') else 10)
+    if not 0 <= n <= 0xFFFFFFFF:
+        raise ValueError
+    return n
+
+
+def relation_map(kind, key, left, right):
+    """Keep the original catalogue's SVG wiring separate from keyboard-accessible links."""
+    height = max(3, min(6, max(len(left), len(right))))
+    paths, branches = [], []
+    for side, nodes in enumerate((left, right)):
+        visible = nodes[:6]
+        for i, (caption, anchor) in enumerate(visible):
+            row = round((i + 0.5) * height / len(visible) - 0.5)
+            y = (row + 0.5) * 100 / height
+            x = 70 if side else 30
+            style = 'right' if side else 'left'
+            bend = 63 if side else 37
+            paths.append(f'<path class="{style}" d="M50 50 C{bend} 50 {bend} {y} {x} {y}"/>')
+            card = anchor.replace('>', f'><small>{escape(caption)}</small>', 1)
+            branches.append(
+                f'<div class="branch {style}" style="grid-column:{1 + 2 * side};grid-row:{row + 1}">{card}</div>'
+            )
+    if not branches:
+        return '<p>No linked records in this snapshot.</p>'
+    total = len(left) + len(right)
+    return (
+        f'<div class="maphead" id="map"><small>{len(branches)} of {total} links</small>'
+        '<a href="#records">Table view ↓</a></div>'
+        f'<div class="graph" style="grid-template-rows:repeat({height},minmax(84px,auto))">'
+        f'<svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">{"".join(paths)}</svg>'
+        f'<a class="hub" style="grid-row:1/{height + 1}" href="#records"><small>{escape(kind)}</small>'
+        f'<strong>{escape(str(key))}</strong><small>Source rows ↓</small></a>{"".join(branches)}</div>'
+        '<div id="records"><a href="#map">↑ Visual map</a></div>'
+    )
+
+
+def heroes(db, args):
+    hero = number(args.get('hero', '8'))
+    ids = [r[0] for r in db.execute('SELECT DISTINCT hero_type FROM hero_body ORDER BY hero_type')]
+    if hero not in ids:
+        raise ValueError
+    out = '<h1>Hero relations</h1><p>Choose a hero to explore campaign trees, motion slots and starting skills.</p>'
+    out += '<nav>' + ''.join(link('/heroes', label(db, 'hero', h), hero=h) for h in ids) + '</nav>'
+    trees = db.execute(
+        'SELECT tree,campaign,count(*) FROM hero_quest WHERE hero_type=? GROUP BY tree,campaign ORDER BY tree',
+        (hero,),
+    ).fetchall()
+    bodies = db.execute(
+        'SELECT body,model,count(*),count(DISTINCT animation) FROM hero_animation WHERE hero_type=? GROUP BY body,model ORDER BY body',
+        (hero,),
+    ).fetchall()
+    left = [(f'{c.title()} · tree {t}', link('/quests', f'{n} quests', tree=t)) for t, c, n in trees]
+    right = [
+        (f'{label(db, "body", b)} · {clips} clips', link('/animations', f'{n} motions', body=b))
+        for b, _, n, clips in bodies
+    ]
+    out += relation_map('Hero', label(db, 'hero', hero), left, right)
+    out += table(
+        'Campaign|Tree|Quest declarations', ((c, link('/quests', t, tree=t), n) for t, c, n in trees)
+    )
+    out += table(
+        'Body|Model|Motions|Distinct clips',
+        (
+            (link('/animations', label(db, 'body', b), body=b), escape(label(db, 'model', model)), n, clips)
+            for b, model, n, clips in bodies
+        ),
+    )
+    return (
+        out
+        + '<h2>Starting skills</h2>'
+        + table(
+            'Slot|Skill|Source',
+            (
+                (slot, escape(label(db, 'skill', skill)), src)
+                for slot, skill, src in db.execute(
+                    'SELECT slot,skill,source FROM hero_skill WHERE hero_type=? ORDER BY slot', (hero,)
+                )
+            ),
+        )
+    )
+
+
+def function_role(db, build, address):
+    role = ROLES.get((build, address)) or label(db, 'function', address, build, '')
+    if role:
+        return role
+    slot = label(db, 'vtable_slot', address, build, '')
+    return f'Vtable slot: {slot}' if slot else ''
+
+
+def node(db, args):
+    b, a, v = args['build'], number(args['address']), args.get('variant', 'original')
+    row = db.execute(
+        'SELECT size,availability,first_line,last_line FROM functions WHERE build=? AND address=? AND variant=?',
+        (b, a, v),
+    ).fetchone()
+    if not row:
+        raise ValueError
+    title = escape(function_role(db, b, a) or 'Native function')
+    out = f'<h1>{title}</h1><p>{b} · 0x{a:08X} · {v} · {row[0]} bytes · {row[1]} · lines {row[2]}–{row[3]}</p>'
+    for (purpose,) in db.execute(
+        "SELECT label FROM labels WHERE kind='purpose' AND scope=? AND id=?", (b, a)
+    ):
+        out += f'<p>{escape(purpose)}</p>'
+    if title in MATCHES:
+        out += 'Compare: ' + ' · '.join(
+            build + ' ' + function(build, addr) for build, addr in zip(BUILDS, MATCHES[title])
+        )
+    variants = [
+        link('/function', other, build=b, address=a, variant=other)
+        for (other,) in db.execute(
+            'SELECT variant FROM functions WHERE build=? AND address=? AND variant<>?', (b, a, v)
+        )
+    ]
+    if variants:
+        out += '<p>Other variants: ' + ' · '.join(variants) + '</p>'
+    out += '<h2>Reference graph</h2><p>Text references, not confirmed calls. Incoming links target this address; outgoing links use the selected variant.</p>'
+    incoming = db.execute(
+        'SELECT caller,variant,line FROM edges WHERE build=? AND target=? ORDER BY caller,variant,line',
+        (b, a),
+    )
+    outgoing = db.execute(
+        "SELECT target,'original',line FROM edges WHERE build=? AND caller=? AND variant=? ORDER BY target,line",
+        (b, a, v),
+    )
+    groups, rows = [], []
+    for direction, edges in [('Caller', incoming), ('Callee', outgoing)]:
+        lines = {}
+        for addr, variant, line in edges:
+            lines.setdefault((addr, variant), []).append(str(line))
+        group = []
+        for (addr, variant), refs in lines.items():
+            anchor = function(b, addr, variant)
+            role = function_role(db, b, addr)
+            group.append((f'{direction} · {role or "line " + refs[0]}', anchor))
+            rows.append((direction, escape(role), anchor, variant, ', '.join(refs)))
+        groups.append(group)
+    out += relation_map(b, f'0x{a:08X}', *groups)
+    out += table('Direction|Role|Address|Variant|Reference lines', rows)
+    info = db.execute(
+        'SELECT classification FROM annotations WHERE build=? AND address=?', (b, a)
+    ).fetchone()
+    if info:
+        out += '<h2>Original assessment</h2>' + info[0]
+    if b == 'linux1002':
+        out += '<h2>Linux evidence</h2>' + table(
+            'System|Level|Review|Exclusion',
+            db.execute(
+                'SELECT system,level,review,excluded FROM progress_owner WHERE build=? AND address=?',
+                (b, a),
+            ),
+        )
+        out += table(
+            'Linked behavior|Level|Mode',
+            db.execute(
+                'SELECT behaviour,level,mode FROM progress_link JOIN progress_behaviour USING(behaviour) WHERE address=?',
+                (a,),
+            ),
+        )
+    return out
+
+
+def script(db, args):
+    tree, vec = number(args['tree']), number(args['vector'])
+    row = db.execute(
+        'SELECT quest_id,start,length FROM procedure WHERE tree=? AND vector=?', (tree, vec)
+    ).fetchone()
+    if not row:
+        raise ValueError
+    quest = 'No owning quest'
+    if row[0] >= 0:
+        quest = f'Quest {row[0]}'
+        if db.execute('SELECT 1 FROM hero_quest WHERE tree=? AND quest_id=?', (tree, row[0])).fetchone():
+            quest = link('/quests', script_label(db, 'quest', tree, row[0]), tree=tree, q=row[0])
+    name = script_label(db, 'procedure', tree, vec)
+    out = f'<h1>{escape(name)}</h1><p>Tree {tree} · {quest} · offset {row[1]} · {row[2]} bytes</p>'
+    tables = ''
+    sides = [[], []]
+    for title, key in [('Calls', 'caller'), ('Called by', 'callee')]:
+        edges = db.execute(
+            f'SELECT caller,callee,file,offset,opcode FROM procedure_edge WHERE tree=? AND {key}=? ORDER BY file,offset',
+            (tree, vec),
+        )
+        edges = edges.fetchall()
+        for caller, callee, _, offset, _ in edges:
+            target = callee if key == 'caller' else caller
+            if target:
+                sides[int(key == 'caller')].append((f'{title} · {offset}', procedure(db, tree, target)))
+        tables += f'<h2>{title}</h2>' + table(
+            'Caller|Callee|File|Offset|Opcode',
+            (
+                (procedure(db, tree, c), procedure(db, tree, t), file, offset, op)
+                for c, t, file, offset, op in edges
+            ),
+        )
+    return out + relation_map(f'Tree {tree}', name, *sides) + tables
+
+
+PAGES = {
+    '/': 'Overview',
+    '/names': 'Names',
+    '/heroes': 'Heroes',
+    '/functions': 'Functions',
+    '/quests': 'Quests',
+    '/items': 'Items',
+    '/animations': 'Animations',
+}
+
+
+def item_name(db, key):
+    for kind, prefix in [
+        ('item', ''),
+        ('creature', ''),
+        ('equipment', ''),
+        ('type_key', 'Type: '),
+        ('internal', 'Internal: '),
+        ('sprite_ref', 'Sprite: '),
+    ]:
+        value = label(db, kind, key, fallback='')
+        if value:
+            return prefix + value
+    return str(key)
+
+
+def browse(db, path, args):
+    page = number(args.get('page', '1'))
+    if not 1 <= page <= 100000:
+        raise ValueError
+    q = args.get('q', '').strip()
+    conditions, params, filters = [], [], ''
+    numeric = q.isdecimal() or q.lower().startswith('0x')
+
+    def where(sql, *values):
+        conditions.append(sql)
+        params.extend(values)
+
+    def choose(key, values):
+        nonlocal filters
+        chosen = args.get(key, '')
+        options = ''
+        for x in values:
+            text = label(db, 'body', x) if key == 'body' else str(x)
+            options += (
+                f'<option value="{x}"{" selected" if str(x) == chosen else ""}>{escape(text)}</option>'
+            )
+        filters += f'<label>{key.title()} <select name="{key}"><option value="">All</option>{options}</select></label>'
+        if chosen:
+            where(key + '=?', chosen)
+
+    title = PAGES[path]
+    if path == '/names':
+        choose('kind', [x[0] for x in db.execute('SELECT DISTINCT kind FROM labels')])
+        hint = 'Name or ID, e.g. Dwarf, Weapon Lore, 4053'
+        query = 'SELECT kind,scope,id,label FROM labels'
+        order = 'kind,scope,id,label'
+        headers = 'Name|Kind|Scope|ID'
+        if q:
+            where('(instr(fold(label),?) OR CAST(id AS TEXT)=?)', q.casefold(), q)
+
+        def cells(kind, scope, key, text):
+            name = escape(text)
+            if kind in ('hero', 'body'):
+                name = (
+                    link('/heroes', text, hero=key)
+                    if kind == 'hero'
+                    else link('/animations', text, body=key)
+                )
+            elif kind in ('item', 'equipment', 'creature', 'type_key', 'internal', 'sprite_ref'):
+                name = link('/items', text, q=key)
+            elif kind in ('procedure', 'spawn_slot'):
+                name = link('/procedure', text, tree=scope, vector=key)
+            elif (
+                kind in ('quest', 'quest_hook')
+                and db.execute(
+                    'SELECT 1 FROM hero_quest WHERE tree=? AND quest_id=?', (scope, key)
+                ).fetchone()
+            ):
+                name = link('/quests', text, tree=scope, q=key)
+            elif kind in ('function', 'purpose', 'vtable_slot'):
+                name = link('/function', text, build=scope, address=key)
+            elif kind == 'animation':
+                name = link('/animations', text, animation=key)
+            elif kind == 'model':
+                name = link('/animations', text, q=text)
+            return name, kind, escape(scope) or '—', key
+    elif path == '/functions':
+        choose('build', [x[0] for x in db.execute('SELECT build FROM builds ORDER BY build')])
+        hint = 'Address, role, build or source hash'
+        query = 'SELECT build,address,variant,size,availability FROM functions'
+        order = 'build,address,variant'
+        headers = 'Address|Build|Role|Variant|Bytes|Export'
+        if q:
+            clauses = [
+                'instr(lower(build),?)',
+                'instr(source_sha256,?)',
+                "instr(printf('%08x',address),?)",
+                'CAST(address AS TEXT)=?',
+            ]
+            values = [q.lower(), q.lower(), q.lower().removeprefix('0x'), q]
+            clauses.append(
+                "(build,address) IN (SELECT scope,id FROM labels WHERE kind IN ('function','purpose','vtable_slot') AND instr(fold(label),?))"
+            )
+            values.append(q.casefold())
+            for (b, a), role in ROLES.items():
+                if q.lower() in role.lower():
+                    clauses.append('(build=? AND address=?)')
+                    values.extend([b, a])
+            where('(' + ' OR '.join(clauses) + ')', *values)
+
+        def cells(b, a, v, size, status):
+            role = function_role(db, b, a) or label(db, 'purpose', a, b, '—')
+            return function(b, a, v), b, escape(role), v, size, status
+    elif path == '/quests':
+        choose('tree', [x[0] for x in db.execute('SELECT DISTINCT tree FROM hero_quest ORDER BY tree')])
+        hint = 'Quest title or ID, e.g. Piraten or 32'
+        query = 'SELECT tree,quest_id,campaign,hero_type,offset FROM hero_quest'
+        order = 'quest_id,tree,slot'
+        headers = 'Quest|Tree|Campaign|Hero|Offset|Procedures'
+        if q:
+            if numeric:
+                where('quest_id=?', number(q))
+            else:
+                where(
+                    "(tree,quest_id) IN (SELECT CAST(scope AS INTEGER),id FROM labels WHERE kind IN ('quest','quest_hook') AND instr(fold(label),?))",
+                    q.casefold(),
+                )
+        vectors = {}
+
+        def cells(t, quest, campaign, hero, offset):
+            links = vectors.get((t, quest), [])
+            return (
+                link(path, script_label(db, 'quest', t, quest), tree=t, q=quest),
+                t,
+                campaign,
+                link('/heroes', label(db, 'hero', hero), hero=hero),
+                offset,
+                ' · '.join(links) or '—',
+            )
+    elif path == '/items':
+        hint = 'Item, equipment or creature name, or type ID'
+        query = 'SELECT type,category,source,slot,inherited_from FROM item'
+        headers = 'Item|Category|Source|Slot|Inherits from|Sets|Modifiers'
+        order = 'type'
+        if q:
+            if numeric:
+                where('type=?', number(q))
+            else:
+                where(
+                    "type IN (SELECT id FROM labels WHERE kind IN ('item','equipment','creature','type_key','internal','sprite_ref') AND instr(fold(label),?))",
+                    q.casefold(),
+                )
+        for key, relation in [('set_id', 'set_member'), ('modifier', 'modifier_item')]:
+            if key in args:
+                value = number(args[key])
+                title += f' · {key} {value}'
+                where(f'type IN (SELECT type FROM {relation} WHERE {key}=?)', value)
+
+        item_sets, modifiers = [], []
+
+        def cells(item, cat, src, slot, parent):
+            sets = [
+                link(path, s, set_id=s)
+                for (s,) in db.execute('SELECT set_id FROM set_member WHERE type=?', (item,))
+            ]
+            mods = [
+                link(path, m, modifier=m)
+                for (m,) in db.execute('SELECT modifier FROM modifier_item WHERE type=?', (item,))
+            ]
+            if q:
+                item_sets.extend(('Set', anchor) for anchor in sets)
+                modifiers.extend(('Modifier', anchor) for anchor in mods)
+            return (
+                link(path, item_name(db, item), q=item),
+                cat,
+                src,
+                slot,
+                link(path, item_name(db, parent), q=parent) if parent is not None else None,
+                ', '.join(sets) or '—',
+                ', '.join(mods) or '—',
+            )
+    else:
+        choose('body', [x[0] for x in db.execute('SELECT body FROM hero_body ORDER BY body')])
+        hint = 'Motion slot, model or animation name'
+        query = 'SELECT hero_type,body,model,motion,animation,reference_offset FROM hero_animation'
+        order = 'body,motion'
+        headers = 'Hero|Body|Model|Motion|Animation|Reference offset'
+        if q and numeric:
+            where('motion=?', number(q))
+        elif q:
+            where(
+                """(model IN (SELECT id FROM labels WHERE kind='model' AND instr(fold(label),?))
+                     OR (model,animation) IN (SELECT CAST(scope AS INTEGER),id FROM labels WHERE kind='animation' AND instr(fold(label),?)))""",
+                q.casefold(),
+                q.casefold(),
+            )
+        if 'animation' in args:
+            where('animation=?', number(args['animation']))
+            title += ' · clip ' + str(number(args['animation']))
+
+        def cells(hero, body, model, motion, clip, offset):
+            return (
+                link('/heroes', label(db, 'hero', hero), hero=hero),
+                link(path, label(db, 'body', body), body=body),
+                escape(label(db, 'model', model)),
+                link(path, motion, q=motion, body=body),
+                link(path, label(db, 'animation', clip, model), animation=clip),
+                offset,
+            )
+
+    out = f'<h1>{title}</h1><form action="{path}"><input type="search" name="q" aria-label="{hint}" placeholder="{hint}" value="{escape(q)}">{filters}<button>Search</button><a href="{path}">Clear</a></form>'
+    if conditions:
+        query += ' WHERE ' + ' AND '.join(conditions)
+    rows = db.execute(
+        query + ' ORDER BY ' + order + ' LIMIT ? OFFSET ?', (*params, LIMIT + 1, (page - 1) * LIMIT)
+    ).fetchall()
+    if path == '/quests' and rows:
+        wanted = [(r[0], r[1]) for r in rows[:LIMIT]]
+        pairs = ','.join('(?,?)' for _ in wanted)
+        for t, quest, vector in db.execute(
+            f'SELECT tree,quest_id,vector FROM procedure WHERE (tree,quest_id) IN (VALUES {pairs}) ORDER BY vector',
+            [x for pair in wanted for x in pair],
+        ):
+            vectors.setdefault((t, quest), []).append(procedure(db, t, vector))
+    rendered = [cells(*r) for r in rows[:LIMIT]]
+    if path == '/quests' and q and len(rows) == 1:
+        t, quest, campaign, hero, _ = rows[0]
+        out += relation_map(
+            f'Tree {t}',
+            script_label(db, 'quest', t, quest),
+            [(campaign.title(), link('/heroes', label(db, 'hero', hero), hero=hero))],
+            [('Procedure', a) for a in vectors.get((t, quest), [])],
+        )
+    elif path == '/items' and q and len(rows) == 1:
+        item, _, _, _, parent = rows[0]
+        if parent is not None:
+            item_sets.append(('Inherits from', link(path, item_name(db, parent), q=parent)))
+        out += relation_map('Item', item_name(db, item), item_sets, modifiers)
+        out += table(
+            'Identifier|Value',
+            (
+                (kind, escape(value))
+                for kind, value in db.execute(
+                    "SELECT kind,label FROM labels WHERE scope='' AND id=? AND kind IN ('type_key','internal','sprite_ref')",
+                    (item,),
+                )
+            ),
+        )
+    elif path == '/animations' and q and len(rows) == 1:
+        hero, body, model, motion, clip, _ = rows[0]
+        out += relation_map(
+            f'Body {body}',
+            f'Motion {motion}',
+            [('Hero', link('/heroes', label(db, 'hero', hero), hero=hero))],
+            [('Animation', link(path, label(db, 'animation', clip, model), animation=clip))],
+        )
+    out += table(headers, rendered)
+    pager = [
+        link(path, label, **{**args, 'page': n})
+        for label, n, show in [('Previous', page - 1, page > 1), ('Next', page + 1, len(rows) > LIMIT)]
+        if show
+    ]
+    return out + f'<div class="pager">Page {page} {" ".join(pager)}</div>'
+
+
+def render(db, url):
+    parsed = urlsplit(url)
+    path = parsed.path
+    args = dict(parse_qsl(parsed.query, max_num_fields=12))
+    if path == '/':
+        content = overview(db)
+    elif path == '/heroes':
+        content = heroes(db, args)
+    elif path == '/function':
+        content = node(db, args)
+    elif path == '/procedure':
+        content = script(db, args)
+    elif path in PAGES:
+        content = browse(db, path, args)
+    else:
+        raise ValueError
+    active = {'/function': '/functions', '/procedure': '/quests'}.get(path, path)
+    nav = ''.join(
+        f'<a href="{href}"' + (' aria-current="page"' if href == active else '') + f'>{label}</a>'
+        for href, label in PAGES.items()
+    )
+    return f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{PAGES[active]} · OpenHeilig Research Explorer</title><style>{STYLE}</style>
+<header><b>OpenHeilig</b><nav>{nav}</nav></header><main>{content}</main></html>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.headers.get('Host') != f'127.0.0.1:{self.server.server_port}':
+            self.send_error(403)
+            return
+        try:
+            with connect(self.server.uri) as db:
+                body = render(db, self.path).encode()
+        except (ValueError, KeyError):
+            self.send_error(404, 'Unknown entry or invalid filter')
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header(
+            'Content-Security-Policy',
+            "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'",
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('db', nargs='?', type=Path, default=RESEARCH / 'progress' / ARCHIVE)
+    parser.add_argument('--port', type=int, default=0)
+    parser.add_argument('--no-open', action='store_true')
+    args = parser.parse_args()
+    try:
+        with database(args.db) as uri, ThreadingHTTPServer(('127.0.0.1', args.port), Handler) as server:
+            server.uri = uri
+            url = f'http://127.0.0.1:{server.server_port}/'
+            print('OpenHeilig Research Explorer:', url, flush=True)
+            if not args.no_open:
+                webbrowser.open(url)
+            server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    except (OSError, EOFError, ValueError, OverflowError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == '__main__':
+    main()

@@ -1671,13 +1671,19 @@ class RelaySession:
 
 
 def measure_runtime_content(install, output, private_home, private_tmp):
-    script = Path(os.environ["OPENHEILIG_CONTENT_MEASURER"]).resolve(strict=True)
+    supplied = os.environ.get("OPENHEILIG_CONTENT_MEASURER")
+    if not supplied and TOOLS_ROOT.parent.name != "m001-oracle":
+        raise ValueError("set OPENHEILIG_CONTENT_MEASURER to an owned content measurement script")
+    script = Path(supplied or TOOLS_ROOT.parents[2] / "evidence/milestone-0.0.1-qualification/reverse/measure_runtime_content.gd").resolve(strict=True)
     engine = TOOLS_ROOT.parent / "engine"
     if not script.is_file() or script.suffix != ".gd" or not (engine / "project.godot").is_file():
         raise ValueError("runtime content measurement requires a Godot script and sibling engine checkout")
     environment = dict(os.environ, HOME=str(private_home), TMPDIR=str(private_tmp))
     environment.pop("LD_PRELOAD", None)
     try:
+        version = subprocess.check_output(["godot", "--version"], env=environment, text=True, timeout=10).strip()
+        if version != "4.8.stable" and not version.startswith("4.8.stable."):
+            raise ValueError(f"Godot 4.8 stable required; found {version}")
         result = subprocess.run(["godot", "--headless", "--path", str(engine),
             "--script", str(script), "--", str(install), str(output)],
             env=environment, capture_output=True, text=True, timeout=300)
@@ -1693,6 +1699,20 @@ def measure_runtime_content(install, output, private_home, private_tmp):
             or measurement.get("install_root") != str(install)):
         raise ValueError("mounted content lacks canonical measured identity")
     return measurement
+
+
+def check_capture_space(out, duration, frames, trace, bridge):
+    # Admission estimate, not a recorder limit. Never drop observations.
+    parent = out.parent
+    while not parent.exists():
+        parent = parent.parent
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("capture needs a finite positive duration")
+    mib = 256 + 6 * frames + (math.ceil(duration) * 32 if trace else 0)
+    if bridge:
+        mib += 12 * 128
+    if shutil.disk_usage(parent).free < (4096 + mib) * 1048576:
+        raise ValueError(f"insufficient space for whole capture ({mib} MiB estimate plus 4 GiB reserve)")
 
 
 def frame_clock_summary(path, receipts):
@@ -1785,8 +1805,6 @@ def main():
     if args.mouse_hold_max_ms is not None and not 1 <= args.mouse_hold_max_ms <= 3600000:
         raise ValueError("owned mouse hold ceiling must be 1..3600000 milliseconds")
     bind_runtime_inputs = args.trace_bridge or args.bind_runtime_inputs
-    if bind_runtime_inputs and not os.environ.get("OPENHEILIG_CONTENT_MEASURER"):
-        raise ValueError("set OPENHEILIG_CONTENT_MEASURER to an owned content measurement script")
     scene_config = None
     if args.scene_config is not None:
         if not args.trace_bridge:
@@ -1874,6 +1892,8 @@ def main():
         profile = (args.profile_source / ".lgp" / "sacred").resolve()
         if not profile.is_dir() or not (profile / "settings.cfg").is_file():
             raise ValueError("profile-source must be an existing private oracle home")
+        if any(p.is_symlink() or not (p.is_file() or p.is_dir()) for p in profile.rglob("*")):
+            raise ValueError("restart profile must contain only private regular files and directories")
         if out.is_relative_to(profile):
             raise ValueError("output must not be inside the source profile")
     if bind_runtime_inputs and profile is None:
@@ -1881,6 +1901,9 @@ def main():
     if not shutil.which("Xvfb"):
         raise ValueError("Xvfb is required")
 
+    check_capture_space(out, args.duration, 64 if args.relay else len(shots),
+                        any(value for key, value in vars(args).items() if key.startswith('trace_')),
+                        args.trace_bridge)
     out.mkdir(parents=True, mode=0o700)
     home, private_tmp = out / "home", out / "runtime-tmp"
     home.mkdir(mode=0o700)
@@ -1889,7 +1912,9 @@ def main():
     if args.trace_bridge:
         bridge_out.mkdir(mode=0o700)
     if profile:
-        shutil.copytree(profile, home / ".lgp" / "sacred")
+        (home / ".lgp").mkdir(mode=0o700)
+        subprocess.run(["/usr/bin/cp", "-a", "--reflink=auto", "--", str(profile),
+                        str(home / ".lgp" / "sacred")], check=True)
     run_id = uuid.uuid4().hex
     content_before = None
     input_settings_sha256 = None

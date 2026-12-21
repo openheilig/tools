@@ -1,0 +1,118 @@
+import gzip
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import explorer
+
+
+class ExplorerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        source = explorer.RESEARCH / 'progress' / explorer.ARCHIVE
+        if not source.exists():
+            raise unittest.SkipTest('requires sibling research snapshot')
+        uri = cls.enterClassContext(explorer.database(source))
+        cls.db = cls.enterClassContext(explorer.connect(uri))
+
+    def page(self, url):
+        return explorer.render(self.db, url)
+
+    def test_snapshot_is_read_only(self):
+        with self.assertRaisesRegex(sqlite3.OperationalError, 'readonly'):
+            self.db.execute('DELETE FROM builds')
+        with tempfile.TemporaryDirectory() as tmp:
+            other = Path(tmp) / 'other.gz'
+            other.write_bytes(gzip.compress(b'not the released database'))
+            with self.assertRaises(ValueError), explorer.database(other):
+                self.fail('accepted unrelated database')
+
+    def test_report_and_search(self):
+        page = self.page('/')
+        for total in ('74,592', '174,744', '14,740', '2,844', '469'):
+            self.assertIn(total, page)
+        self.assertIn('080C6172', self.page('/functions?q=stair'))
+        self.assertNotIn('080C6172', self.page('/functions?q=stair&build=win228eng'))
+        self.assertIn('00617030', self.page('/functions?q=0x00617030'))
+        self.assertNotIn('<script>', self.page('/functions?q=%3Cscript%3E'))
+        with self.assertRaises(ValueError):
+            self.page('/functions?page=-2')
+
+    def test_graph_and_correspondences(self):
+        evidence = json.loads((explorer.RESEARCH / 'assessments/semantics.json').read_text())
+        for row in evidence['cross_build']:
+            page = self.page('/function?build=linux1002&address=' + row['linux1002'])
+            self.assertIn(row['role'], page)
+            for key in ('win228eng', 'gold228-rus'):
+                self.assertIn(row[key][2:].upper(), page)
+        page = self.page('/function?build=linux1002&address=0x080c6172')
+        self.assertIn(f'{134977558:08X}', page)
+        self.assertIn('4269', page)
+        with self.assertRaises(ValueError):
+            self.page('/function?build=armalion-dec01&address=0x080c6172')
+
+    def test_maps_preserve_scope_and_drill_down(self):
+        for url, targets in [
+            ('/heroes?hero=8', ('tree=20', 'tree=10', 'body=8', '189 quests')),
+            ('/heroes?hero=6', ('body=6', 'body=7')),
+            ('/procedure?tree=20&vector=678', ('tree=20&amp;vector=824', 'tree=20&amp;vector=677')),
+            ('/items?q=4053', ('set_id=1', 'modifier=332')),
+            ('/quests?tree=20&q=32', ('hero=8', 'vector=824')),
+            ('/animations?body=1&q=1', ('hero=1', 'animation=1467')),
+            ('/function?build=linux1002&address=0x080c6172', ('0x080B9816', '0x080C5846')),
+        ]:
+            with self.subTest(url=url):
+                graph, rows = self.page(url).split('id="records"', 1)
+                self.assertIn('<svg', graph)
+                self.assertIn('<table', rows)
+                for target in targets:
+                    self.assertIn(target, graph)
+        with self.assertRaises(ValueError):
+            self.page('/heroes?hero=999')
+
+    def test_scoped_name_search_and_numeric_fallback(self):
+        for url, text in [
+            ('/heroes?hero=6', 'Vampiress — Night'),
+            ('/heroes?hero=6', 'Vampiress — Day'),
+            ('/names?kind=skill&q=weapon', 'Weapon Lore'),
+            ('/items?q=Feac%27s+Torso', 'q=4053'),
+            ('/quests?tree=20&q=PIRATEN', 'Piraten! · 32'),
+            ('/procedure?tree=20&vector=678', 'Piraten_Pferdehaendler'),
+            ('/functions?q=cEngine__InstanceActive', 'cEngine__InstanceActive'),
+            ('/animations?q=sera_idle_bh', 'SERA_IDLE_BH.GRN'),
+        ]:
+            with self.subTest(url=url):
+                self.assertIn(text, self.page(url))
+        self.assertEqual(explorer.label(self.db, 'hero', 999), '999')
+        self.assertNotIn('Piraten!', explorer.label(self.db, 'quest', 32, 999))
+        self.assertNotIn('<script>', self.page('/names?q=%3Cscript%3E'))
+
+    def test_technical_labels_are_searchable_without_promoting_them(self):
+        self.assertIn('Busch 1', self.page('/items?q=8192'))
+        self.assertIn('Inactive: TYPE_WEAPON_163', self.page('/items?q=2163'))
+        self.assertIn('Sprite: MIX2101.444', self.page('/items?q=18362'))
+        self.assertEqual(explorer.item_name(self.db, 29185), '29185')
+        self.assertEqual(explorer.script_label(self.db, 'procedure', 20, 0), 'No procedure · 0')
+        self.assertIn('q=599', self.page('/items?q=TYPE_NATURE_WOLF_VAMP2'))
+        self.assertIn('WOLF.GRN', self.page('/items?q=599'))
+        self.assertIn('Feac&#x27;s Torso', self.page('/items?q=4053'))
+        self.assertIn('QIS_OnEnter15001', self.page('/quests?tree=20&q=15001'))
+        self.assertIn('Region 1 · spawn slot 1', self.page('/procedure?tree=2&vector=6143'))
+        self.assertIn('pos_auftrag9011', self.page('/names?kind=position_match&q=377944'))
+        self.assertIn('Zwergenruinen', self.page('/names?kind=portal_source&q=21386'))
+        self.assertIn('cas__animation_affector__vf00', self.page('/functions?q=animation_affector'))
+        for kind, scope, key in [('quest', 20, 15001), ('procedure', 2, 6143), ('location', 30, 21386)]:
+            self.assertEqual(explorer.label(self.db, kind, key, scope), str(key))
+
+    def test_quest_chain_and_other_links(self):
+        self.assertIn('vector=824', self.page('/quests?tree=20&q=32'))
+        self.assertIn('vector=678', self.page('/procedure?tree=20&vector=824'))
+        self.assertIn('vector=677', self.page('/procedure?tree=20&vector=678'))
+        self.assertIn('set_id=1', self.page('/items?q=4053'))
+        self.assertIn('q=4053', self.page('/items?set_id=1'))
+        self.assertIn('animation=1467', self.page('/animations?body=1&q=1'))
+        self.assertIn('49799690', self.page('/animations?animation=1467'))

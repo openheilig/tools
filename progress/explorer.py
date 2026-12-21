@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 ARCHIVE = 'openheilig-relations.sqlite.gz'
 RESEARCH = Path(__file__).resolve().parent.parent.parent / 'research'
-SHA256 = '17ddff8c0a51239ef3e45a1abf291f3819d73fe9c5629bd1f5ccdebad2c26812'
+SHA256 = '035112e4b829ee91277900157d0ed634f8876666e96595cf2c5a4de350621bb5'
 LIMIT = 30
 # Ship the six authored cross-build correspondences with this
 # snapshot so the downloaded script works alone. Tests check semantics.json.

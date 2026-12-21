@@ -149,8 +149,8 @@ python3 -B "$REF" show linux1002 0x824f354 --links
 ```
 
 Select `--variant` from the returned list to see a dated note rather than
-the original body. The December 21 index has 43 supplements, including eight
-notes on the Dwarf’s gate, NPC services, teleport and reward boundary.
+the original body. The December 21 index has 45 supplements, including two
+on pirate idle tasks and eight on the Dwarf’s gate, NPC services, teleport and reward boundary.
 These are not new functions. The mount notes cover `0x826a014` (resource operand),
 `0x81b59e0` / `0x81b59ee` (relation 1384), `0x81f4118` (level adjustment)
 and `0x824f354` (branch). Keep the [full manifest list](../../engine/docs/workflow.md#canonical-native-reference-source)

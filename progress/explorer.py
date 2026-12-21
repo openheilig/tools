@@ -67,7 +67,8 @@ STYLE = """
 .graph path.right{stroke:#ad8955}
 .graph a{display:block;position:relative;background:#172832;padding:9px 14px;border:1px solid #488988;border-radius:6px;overflow-wrap:anywhere}
 .graph .right a{border-color:#ad8955;color:#f1ce92}
-.graph a:hover,.graph a:focus-visible{background:#294758;border-color:currentColor;text-decoration:none}
+.graph a:active,.graph a:focus-visible{background:#294758;border-color:currentColor;text-decoration:none}
+@media(hover:hover) and (pointer:fine){.graph a:hover{background:#294758;border-color:currentColor;text-decoration:none}}
 .graph small{display:block;font:12px system-ui;letter-spacing:.06em;margin-bottom:3px}
 .graph .hub{grid-column:2;justify-self:center;text-align:center;border-radius:50%;width:156px;max-width:95%;aspect-ratio:1;display:grid;align-content:center;color:#f1ce92;border:1px solid #c39961;box-shadow:0 0 0 6px #15212b,0 0 0 7px #836e4b;background:#10171e;padding:5px}
 .graph .hub strong{font:18px Georgia,serif}.hub small:last-child{margin:8px 0 0;color:#86dcd7}
@@ -84,7 +85,37 @@ main{padding-bottom:60px}h1,h2{font:normal clamp(30px,4vw,48px)/1.12 Georgia,ser
 @media(max-width:720px){.pair{grid-template-columns:1fr;gap:0}.stats{gap:8px}.stats strong{font-size:24px}nav{gap:12px;font-size:14px}.graph{display:flex;flex-direction:column;padding:14px;gap:12px}.graph svg{display:none}.graph .branch{width:95%;border-left:1px solid #488988;padding-left:14px}.graph .branch a:before{left:-5px}.graph .hub{margin-bottom:6px;width:100%;aspect-ratio:auto;border-radius:6px}.graph .right{border-color:#ad8955}input{flex-basis:100%}td,th{padding:9px 7px}}
 table{white-space:normal}td{overflow-wrap:anywhere}td[data-field="Procedures"] a{display:inline-block;max-width:100%;margin:4px 0}
 .graph .hub{width:192px}.branch{padding-block:5px}
-label[for=query]{color:#c4cfd5}label[for=query]+form{margin-top:8px}[role=alert]{color:#f1ce92}
+.search{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:end;margin:24px 0}
+.search:has(select){grid-template-columns:minmax(0,1fr) clamp(15em,21vw,18em) auto auto}
+.search label{display:grid;gap:7px;min-width:0;color:#c4cfd5;line-height:1.4}
+.search :is(input,select,button,a){min-width:0;height:var(--field-height,46px);padding:0 14px;border:1px solid #536979;border-radius:6px;font:inherit;line-height:1.3}
+.search :is(input,select){width:100%;color:#edf1ef;background:#192632;caret-color:#86dcd7}
+.search select{cursor:pointer}
+@media not (forced-colors:active){
+.search label:has(select){position:relative}
+.search select{appearance:none;padding-right:2.5em}
+.search label:has(select)::after{content:"";position:absolute;right:1.1em;bottom:calc(var(--field-height,46px) / 2);width:.48em;height:.48em;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(25%) rotate(45deg);pointer-events:none}
+}
+.search :is(input,select):focus{background:#1d3040;border-color:#86dcd7}
+.search :is(button,a){display:grid;place-items:center;padding-inline:1.2em;white-space:nowrap;font-weight:600}
+.search button{background:#86dcd7;color:#10171e;border-color:transparent}
+.search a{color:#c4cfd5;text-decoration:none}
+.search [aria-invalid=true]{border-color:#f1ce92}
+[role=alert]{color:#f1ce92}
+@media(hover:hover) and (pointer:fine){
+.search :is(input,select):hover{border-color:#86dcd7}
+.search button:hover{background:#a3ebe5}
+.search a:hover{color:#edf1ef;background:#243746;border-color:#86dcd7}
+}
+.search button:active{background:#67c4bd}
+.search a:active{background:#294758}
+@media(prefers-reduced-motion:no-preference){
+.search :is(input,select,button,a),.graph a{transition:background-color 130ms ease-out,border-color 130ms ease-out,color 130ms ease-out}
+}
+@media(max-width:760px){
+.search,.search:has(select){grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.search label{grid-column:1/-1}
+}
 @media(max-width:720px){
 .scroll table:has(th:nth-child(4)) thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .scroll table:has(th:nth-child(4)) :is(tbody,tr){display:block}
@@ -508,6 +539,16 @@ def entity_links(db, key):
     return links
 
 
+def search_form(path, q, hint, filters='', *, invalid=False):
+    error = ' aria-invalid="true" aria-describedby="search-error"' if invalid else ''
+    return (
+        f'<form class="search" role="search" action="{path}">'
+        f'<label for="query">{escape(hint)}'
+        f'<input id="query" type="search" name="q" value="{escape(q)}"{error}></label>'
+        f'{filters}<button type="submit">Search</button><a href="{path}">Clear</a></form>'
+    )
+
+
 def entities(db, path, args):
     page = number(args.get('page', '1'))
     if not 1 <= page <= 100000:
@@ -519,22 +560,21 @@ def entities(db, path, args):
     out = f'<h1>{PAGES[path]}</h1>'
     if npc:
         out += '<p>Script references grouped by type, not unique characters or confirmed spawns.</p>'
-    out += (f'<label for="query">Name, type ID or technical identifier</label><form action="{path}">'
-            f'<input id="query" type="search" name="q" value="{escape(q)}">')
+    filters = ''
+    if q:
+        key = None
     if npc:
         if key is not None:
-            out += f'<input type="hidden" name="id" value="{key}">'
+            filters += f'<input type="hidden" name="id" value="{key}">'
         options = ''.join(f'<option{" selected" if tree == n else ""}>{n}</option>'
                           for n, in db.execute('SELECT DISTINCT tree FROM npc_usage ORDER BY tree'))
-        out += f'<label>Tree <select name="tree"><option value="">All</option>{options}</select></label>'
-    out += f'<button>Search</button><a href="{path}">Clear</a></form>'
+        filters += f'<label>Tree <select name="tree"><option value="">All</option>{options}</select></label>'
+    out += search_form(path, q, 'Name, type ID or technical identifier', filters)
     sql = f'SELECT type,model,skin,npc_count,class FROM entity WHERE {ENTITY_TYPES[path]}>0'
     params = []
     if tree is not None:
         sql += ' AND type IN (SELECT type FROM npc_usage WHERE tree=?)'
         params.append(tree)
-    if q:
-        key = None
     if key is not None:
         sql += ' AND type=?'
         params.append(key)
@@ -637,11 +677,12 @@ def assets(db, path, args):
         headers = 'Material|Model|Node|Texture|Resolution'
     state = args.get('state', '')
     options = ''.join(f'<option{" selected" if state == s else ""}>{s}</option>' for s in states)
-    out = f'<h1>{title}</h1><label for="query">{title} by name or ID</label><form action="{path}">'
-    out += f'<input id="query" type="search" name="q" value="{escape(q)}"><label>Status <select name="state"><option value="">All</option>{options}</select></label>'
+    out = f'<h1>{title}</h1>'
+    filters = f'<label>Status <select name="state"><option value="">All</option>{options}</select></label>'
     if kind == 'material' and model is not None:
-        out += f'<input type="hidden" name="model" value="{model}">Model {model}'
-    out += f'<button>Search</button><a href="{path}">Clear</a></form>'
+        filters += f'<input type="hidden" name="model" value="{model}">'
+        out += f'<p>Model: {model_link(db, model)}</p>'
+    out += search_form(path, q, f'{title} by name or ID', filters)
     sql = f"""SELECT a.* FROM ({query}) a LEFT JOIN labels l ON l.kind=? AND l.id=a.id AND l.scope=a.scope
               WHERE 1"""
     params = [kind]
@@ -954,9 +995,9 @@ def browse(db, path, args):
                 offset,
             )
 
-    out = f'<h1>{title}</h1><label for="query">{hint}</label><form action="{path}"><input id="query" type="search" name="q" value="{escape(q)}">{filters}<button>Search</button><a href="{path}">Clear</a></form>'
+    out = f'<h1>{title}</h1>' + search_form(path, q, hint, filters, invalid=invalid_id)
     if invalid_id:
-        return out + '<p role="alert">Enter an ID from 0 to 4294967295 or a hexadecimal ID such as 0x20.</p>'
+        return out + '<p id="search-error" role="alert">Enter an ID from 0 to 4294967295 or a hexadecimal ID such as 0x20.</p>'
     if conditions:
         query += ' WHERE ' + ' AND '.join(conditions)
     rows = db.execute(

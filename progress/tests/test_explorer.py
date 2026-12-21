@@ -53,6 +53,19 @@ class ExplorerTests(unittest.TestCase):
         self.assertIn('No outgoing calls', self.page('/procedure?tree=20&vector=677'))
         self.assertIn('hero=6" aria-current="page"', self.page('/heroes?hero=6'))
 
+    def test_search_scope_survives_filters_and_clear_drops_it(self):
+        for url, scope, value, clear in [
+            ('/materials?model=589&state=Archive', 'model', 589, '/materials'),
+            ('/npcs?id=146&tree=1', 'id', 146, '/npcs'),
+        ]:
+            page = self.page(url)
+            self.assertIn(f'name="{scope}" value="{value}"', page)
+            self.assertIn(f'href="{clear}">Clear</a>', page)
+            self.assertIn(' selected', page)
+        self.assertIn('Prutuk', self.page('/npcs?id=146&q=Prutuk'))
+        self.assertNotIn('name="id" value="146"', self.page('/npcs?id=146&q=Prutuk'))
+        self.assertIn('aria-invalid="true"', self.page('/items?q=0xZZ'))
+
     def test_asset_scope_and_resolution(self):
         results = self.page('/models?q=GLADIATOR.GRN')
         self.assertIn('/models?id=589', results)

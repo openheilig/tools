@@ -69,7 +69,14 @@ and identified names or documented purposes. Under **Quests**, choose
 tree 20 and search for 32, then follow 824 → 678 → 677. Select an item set
 or an animation ID to find other items or motion slots that share it.
 
-**Models**, **Materials** and **Textures** search the version 4 snapshot by
+**Creatures**, **NPCs** and **Equipment** use version 5’s `entity` table.
+The same type can have several roles. Join `entity.type` to `npc.type` for
+individual script sites and `armour_switch.mesh` for armour variants. For
+hero bodies, `entity.type` is the body ID and `hero_type` is the character.
+Models without a skin override use the texture nodes on `entity.model`.
+A replaced default remains visible for comparison but is not an active skin.
+
+**Models**, **Materials** and **Textures** search the snapshot by
 name or ID. Material numbers are local to a model: join `draw_group` to
 `material` on `(model, material)`, then to `model_texture` on `(model, node)`.
 A nonzero `item_model.skin` overrides the model default. `npc_usage` counts

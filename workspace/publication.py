@@ -29,7 +29,7 @@ PROFILES = {
         r'|parity/(?:follow_parity|grn_parity|loggia_sweep|replay_diff|swap_walk|verify_parity)\.sh'),
 }
 MEDIA = {
-    'engine': re.compile(r'docs/screenshots/(?:engine-banner\.jpg|(?:backpack-linux|chapel-steps-linux|library-linux|dwarf-(?:android|clearing-windows|dream-windows)|vita3k-(?:menu|opening)|explorer-(?:overview|references|quest|heroes|models|textures|materials))\.png)'),
+    'engine': re.compile(r'docs/screenshots/(?:engine-banner\.jpg|(?:backpack-linux|chapel-steps-linux|library-linux|dwarf-(?:android|clearing-windows|dream-windows)|vita3k-(?:menu|opening)|explorer-(?:overview|references|quest|heroes|models|textures|materials|creatures|npcs|equipment))\.png)'),
     'research': re.compile(r'progress/(?:progress\.(?:svg|png)|openheilig-relations\.sqlite\.gz)'),
 }
 LEGACY = re.compile(rb'(?i)godot[ /`_-]*4[.]7\b|\b4[.]7[.]\d+\b|godotengine.org/en/4[.]7/')

@@ -67,6 +67,25 @@ class ExplorerTests(unittest.TestCase):
         self.assertIn('page=2', self.page('/textures'))
         self.assertIn('/models?id=', self.page('/items?q=599'))
 
+    def test_entity_navigation_and_overrides(self):
+        for path in ('creatures', 'npcs'):
+            page = self.page(f'/{path}?id=125')
+            for text in ('Fading Spirit', '/models?id=1225', '/textures?id=8041', 'Skin override'):
+                self.assertIn(text, page)
+            self.assertIn('/textures?id=8040', page)
+        self.assertIn('/npcs?id=125', self.page('/textures?id=8041'))
+        self.assertNotIn('/npcs?id=125', self.page('/textures?id=8040'))
+        self.assertIn('/creatures?id=125', self.page('/models?id=1225'))
+        self.assertIn('/heroes?hero=2', self.page('/textures?id=7205'))
+        self.assertIn('/textures?id=7205', self.page('/heroes?hero=2'))
+        self.assertIn('/equipment?id=4053', self.page('/textures?id=6663'))
+        self.assertIn('/textures?id=6663', self.page('/equipment?id=4053'))
+        self.assertIn('879179', self.page('/npcs?id=125&tree=1'))
+        self.assertIn('page=2', self.page('/npcs?id=125'))
+        self.assertNotIn('/creatures?id=707', self.page('/npcs?id=707'))
+        self.assertIn('Fading Spirit', self.page('/creatures?q=fading'))
+        self.assertEqual(self.db.execute('SELECT sum(creature),sum(npc_count) FROM entity').fetchone(), (473, 99560))
+
     def test_graph_and_correspondences(self):
         evidence = json.loads((explorer.RESEARCH / 'assessments/semantics.json').read_text())
         for row in evidence['cross_build']:

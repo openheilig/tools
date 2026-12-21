@@ -193,13 +193,14 @@ def build_index(args):
             if row is None or builds.get(build) != binary_hash:
                 raise ValueError("Supplement binary identity/owner does not match indexed build")
             data = json.loads(row[0])
+            # Keep published variant links stable when an evidence directory moves behind a symlink.
+            variant = "supplement-" + hashlib.sha256((str(path) + str(pointer)).encode()).hexdigest()[:12]
             path = Path(path).resolve()
             source_hash = track(path)
             expected = binding.get("recoveredsha")
             if expected and expected != source_hash:
                 raise ValueError("Supplement source hash mismatch")
             text = path.read_bytes().decode("utf-8") if text is None else text
-            variant = "supplement-" + hashlib.sha256((str(path) + str(pointer)).encode()).hexdigest()[:12]
             data.update(variant=variant, source_kind="json_text" if pointer is not None else "file", source_path=str(path),
                         json_pointer=pointer, container_sha256=source_hash, first_line=1, last_line=len(text.splitlines()), body_first_line=1,
                         byte_start=0, byte_length=len(text.encode()), source_sha256=hashlib.sha256(text.encode()).hexdigest(), export_status="supplement",

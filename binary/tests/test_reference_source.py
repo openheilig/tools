@@ -139,6 +139,25 @@ class ReferenceSourceTests(unittest.TestCase):
         overlay.write_text(json.dumps({"recovered": binding}))
         self.run_cli("build", "--corpus-root", self.corpus, "--workspace", self.root, "--supplement", overlay, ok=False)
 
+    def test_relocated_supplement_retains_its_variant_link(self):
+        self.fixture("one", [(0x1000, "None")])
+        folder = self.root / "notes"
+        folder.mkdir()
+        source = folder / "owner.txt"
+        source.write_text("authored observation")
+        overlay = self.root / "overlay.json"
+        overlay.write_text(json.dumps({"recovered": {
+            "build": "one", "address": "0x1000", "binarysha": hashlib.sha256(b"one").hexdigest(),
+            "recoveredfile": "notes/owner.txt", "recoveredsha": hashlib.sha256(source.read_bytes()).hexdigest()}}))
+        self.build("--supplement", overlay)
+        variant = self.run_cli("show", "one", "0x1000", "--variant", "effective")["variant"]
+        folder.rename(self.root / "moved")
+        folder.symlink_to("moved", target_is_directory=True)
+        self.db.unlink()
+        self.build("--supplement", overlay)
+        record = self.run_cli("show", "one", "0x1000", "--variant", variant)
+        self.assertEqual(record["source"][0]["text"], "authored observation")
+
     def test_views_preserve_original_bytes_and_record_source_mapping(self):
         folder = self.fixture("one", [(0x1000, "int sub_1000(){return 7;}"), (0x2000, "None")])
         original = (folder / "chunks/00001.c").read_bytes()

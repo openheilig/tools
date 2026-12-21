@@ -1,6 +1,8 @@
 """Export relations and scoped labels, never dialogue, code bodies or evidence blobs."""
 
 import argparse
+import hashlib
+import sys
 import json
 import re
 import sqlite3
@@ -176,7 +178,37 @@ def add_labels(db):
     db.executemany('INSERT INTO labels VALUES(?,?,?,?) ON CONFLICT DO NOTHING', rows())
 
 
-def export(native, catalogue, output):
+def add_placements(db, resources):
+    # Only the reviewed English name pool, never arbitrary strings from a replacement file.
+    with resources.open('rb') as stream:
+        if hashlib.file_digest(stream, 'sha256').hexdigest() != '6f8ea02d0e73a73c24739ab634b76d29ba77d628fdec4fb1e29ccbc50c619c5a':
+            raise ValueError('Expected the matching English global.res')
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'formats'))
+    try:
+        import globalres
+    finally:
+        sys.path.pop(0)
+    _, pool = globalres.load(resources)
+    db.execute('''CREATE TABLE placement_name(tree INTEGER,file TEXT,offset INTEGER,
+        resource INTEGER,label TEXT NOT NULL, PRIMARY KEY(tree,file,offset)) STRICT, WITHOUT ROWID''')
+    names = {}
+    for tree, file, offset, handle in db.execute(
+        "SELECT tree,file,offset,substr(handle,5) FROM catalogue.npc WHERE handle LIKE 'res:%'"
+    ):
+        resource = globalres.name_hash(handle)
+        name = pool.get(resource)
+        if not name or not name.isprintable() or len(name) > 64 or re.search(r'[/\\\\@<>]', name):
+            raise ValueError('Unreviewed placement label')
+        names[resource] = name
+        db.execute('INSERT INTO placement_name VALUES(?,?,?,?,?)', (tree, file, offset, resource, name))
+    inventory = ''.join(f'{key}|{value.encode().hex().upper()}\n' for key, value in sorted(names.items()))
+    if hashlib.sha256(inventory.encode()).hexdigest() != 'd12205fd55996d67649834bf27b14a365cdb110238be9c88071c05c2cf6d8733':
+        raise ValueError('Review the changed NPC name pool')
+    db.execute("""INSERT INTO labels SELECT DISTINCT 'placement','',type,label
+                  FROM npc JOIN placement_name USING(tree,file,offset)""")
+
+
+def export(native, catalogue, output, resources=None):
     if output.exists():
         raise FileExistsError(output)
     # Publish only a complete file. A hard link also refuses a concurrent creator.
@@ -221,13 +253,16 @@ def export(native, catalogue, output):
             db.execute('CREATE UNIQUE INDEX npc_site ON npc(tree,file,offset)')
             db.execute('CREATE INDEX npc_type ON npc(type,tree,file,offset)')
             db.execute('CREATE INDEX armour_mesh ON armour_switch(mesh)')
-            db.execute('PRAGMA user_version=5')
+            if resources is None:
+                raise ValueError('An English global.res is required')
+            add_placements(db, resources)
+            db.execute('PRAGMA user_version=6')
         output.hardlink_to(candidate)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ('native', 'catalogue', 'output'):
+    for arg in ('native', 'catalogue', 'output', 'resources'):
         parser.add_argument(arg, type=Path)
     args = parser.parse_args()
-    export(args.native, args.catalogue, args.output)
+    export(args.native, args.catalogue, args.output, args.resources)

@@ -24,6 +24,9 @@ class EditorLifetimeTests(unittest.TestCase):
             child = root / "godot"
             child.write_text(f"#!{sys.executable}\n" + '''import os, socket, sys
 from pathlib import Path
+if "--version" in sys.argv:
+    print("4.8.stable.fixture")
+    sys.exit(0)
 port = int(sys.argv[sys.argv.index("--lsp-port") + 1])
 with socket.socket() as server:
     server.bind(("127.0.0.1", port))

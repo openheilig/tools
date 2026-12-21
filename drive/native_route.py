@@ -1671,14 +1671,19 @@ class RelaySession:
 
 
 def measure_runtime_content(install, output, private_home, private_tmp):
-    script = Path(os.environ.get("OPENHEILIG_CONTENT_MEASURER",
-        TOOLS_ROOT.parents[2] / "evidence/milestone-0.0.1-qualification/reverse/measure_runtime_content.gd")).resolve(strict=True)
+    supplied = os.environ.get("OPENHEILIG_CONTENT_MEASURER")
+    if not supplied and TOOLS_ROOT.parent.name != "m001-oracle":
+        raise ValueError("set OPENHEILIG_CONTENT_MEASURER to an owned content measurement script")
+    script = Path(supplied or TOOLS_ROOT.parents[2] / "evidence/milestone-0.0.1-qualification/reverse/measure_runtime_content.gd").resolve(strict=True)
     engine = TOOLS_ROOT.parent / "engine"
     if not script.is_file() or script.suffix != ".gd" or not (engine / "project.godot").is_file():
         raise ValueError("runtime content measurement requires a Godot script and sibling engine checkout")
     environment = dict(os.environ, HOME=str(private_home), TMPDIR=str(private_tmp))
     environment.pop("LD_PRELOAD", None)
     try:
+        version = subprocess.check_output(["godot", "--version"], env=environment, text=True, timeout=10).strip()
+        if version != "4.8.stable" and not version.startswith("4.8.stable."):
+            raise ValueError(f"Godot 4.8 stable required; found {version}")
         result = subprocess.run(["godot", "--headless", "--path", str(engine),
             "--script", str(script), "--", str(install), str(output)],
             env=environment, capture_output=True, text=True, timeout=300)

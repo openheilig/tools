@@ -406,7 +406,7 @@ def render(live, drift, history, binary_path, metrics, chart):
     a(f"| Original exports with text | {bodies:,} / {n:,} ({100*bodies/n:.1f}%) | Includes {metrics['warned']} warnings; {n-bodies:,} original nulls remain recorded. |")
     a("")
     a(("Counts checked against the October 19 verification receipt." if metrics["receipt"] else "Using the dated recovery snapshot; local receipt unavailable.")
-      + " This is not a new corpus audit. See [recovery and mapping](../engine/docs/workflow.md#complete-retained-build-recovery-and-mapping), "
+      + " This is not a new corpus audit. See [recovery and mapping](engine/progress-method.md#keep-the-evidence-layers-separate), "
       "[original exports](engine/decompilation-corpus.md) and [identity methods](engine/decompilation-coverage.md).")
     a("")
     a("## Semantic understanding")
@@ -418,18 +418,18 @@ def render(live, drift, history, binary_path, metrics, chart):
     a("")
     a("## Implementation · playable early alpha")
     a("")
-    a("December 2026 [route evidence](../engine/docs/development-status.md): ordinary Seraphim play reached "
+    a("December 2026 [route evidence](https://github.com/openheilig/engine/blob/main/docs/development-status.md): ordinary Seraphim play reached "
       "Ancaria Quest 44; ordinary Dwarf play reached Underworld Quest 32. A prepared 4.8 session "
       "verified pirate victory and the Quest 37 reload. Neither campaign ending is qualified.")
     a("")
-    a(f"**[Work queue](../engine/docs/full-reimplementation-work-queue.json):** {metrics['workload']}. "
+    a(f"**Work queue:** {metrics['workload']}. "
       "Units vary in size and include research and testing. They are not a percentage of the game.")
     a("")
     a("## Verified retail parity · not qualified")
     a("")
     a("In four matched Linux opening pairs, HP, support and motion agreed in all four. "
       "Two middle positions differed by `(1,2)` native units. **0/4 frames matched exactly in RGB.** "
-      "Repeatable engine runs are not comparisons against retail. See the [parity ledger](../engine/docs/parity-ledger.md).")
+      "Repeatable engine runs are not comparisons against retail. See the [parity ledger](https://github.com/openheilig/engine/blob/main/docs/parity-ledger.md).")
     a("")
     a(metrics["gates"])
     a("")
@@ -532,11 +532,7 @@ def render(live, drift, history, binary_path, metrics, chart):
     a("")
     if live:
         exp = s["live_expectations"]
-        shown = binary_path
-        try:
-            shown = binary_path.resolve().relative_to(WORKSPACE.parent)
-        except ValueError:
-            shown = binary_path.name
+        shown = binary_path.name
         a(f"Run {today} against `{shown}` (sha256 `{live['sha256'][:16]}…`):")
         a("")
         a("| Oracle | Live | Recorded | Status | Note |")

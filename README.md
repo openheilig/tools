@@ -8,36 +8,10 @@ The project uses the `LD_PRELOAD` shims to drive the retail game.
 Retail readers need files from an install you own. Synthetic tests and the
 recovery tools can run without launching the game. No game data is bundled.
 
-**Private workspace, 2026-12-20:** Run `./doctor graft` at the workspace
-root for live [file coverage](binary/README.md#local-source-graph).
-The totals include documentation, screenshots and metadata as well as code.
-The [evidence refresh](binary/README.md#evidence-inventory-maintenance)
-records a separate dated count in the dashboard and relations database.
-
-This checkout also holds private operational tooling. Check the
-[public tools repository](https://github.com/openheilig/tools) for what ships.
-Machine-specific NAS settings and raw evidence stay here; a public tool with
-the same name can require different inputs.
-
-From the workspace root, `./doctor nas` prints `/mnt/nas-projects/Code/openheilig`
-even offline. Startup and harness checks show the same configured path without
-contacting the NAS. Only `./doctor nas --check` probes the mounted cold store.
-Neither command mounts it. Keep working in `work/m001-oracle/` and save runs
-under `evidence/runs/`. If a required archive is remote-only, reconnect before
-restoring it. Never create a local substitute at the mountpoint.
-
-Public development tools, not a bundled retail runtime or a completed 1:1
-verification system. The [source update notes](SOURCE-UPDATE.md) distinguish
-reusable explicit-input tools from private capture infrastructure excluded from
-this update. The engine's [current status](https://github.com/openheilig/engine/blob/main/docs/development-status.md)
-describes the playable source snapshot and its remaining limits.
-
-**Local source snapshot, 2026-12-19:** The December 14 addition is the
-[RE progress generator](binary/README.md#re-progress-dashboard) for
-`progress.md` in the sibling research checkout. The generator and dashboard
-are in the local snapshots, not yet on the respective `main` branches on GitHub.
-It compares four static measurements and a binary hash with recorded values.
-It does not measure port completion or rerun the full decompilation census.
+**Godot 4.8 stable** is required for tools that launch the engine.
+The Python-only [Research Explorer](#portable-relations-database) works without
+Godot or a retail installation. The [research dashboard](https://github.com/openheilig/research/blob/main/progress.md)
+reports measured coverage, not an overall percentage of game completion.
 
 See [drive/](drive/) for the capture relay and guarded wrappers, [system/](system/)
 for hash-checked recovery, and the [November 18 inventory](SOURCE-UPDATE.md)
@@ -58,7 +32,7 @@ Launch **OpenHeilig Research Explorer** from the tools checkout with Python
 python3 progress/explorer.py
 ```
 
-It opens the [committed snapshot](../research/README.md#portable-relations-database)
+It opens the [committed snapshot](https://github.com/openheilig/research#portable-relations-database)
 from the sibling research checkout. For a standalone copy, download
 [explorer.py](progress/explorer.py) and the compressed database together,
 then run `python3 explorer.py openheilig-relations.sqlite.gz`. The viewer
@@ -121,19 +95,10 @@ variant. An edge is a text reference, not proof of execution. Join a
 script site to its catalogue source by source ID and keep tree, file and
 offset together. Behaviour links refer to the engine's behaviour catalogue.
 
-## Private lookups · 2026-12-19
-
-- [Native owners](binary/README.md#private-relations): binary SHA, address and variant. Use this for the NPCstate branch and its helpers.
-- [Retail catalogue](formats/README.md#offline-retail-catalogue): build, tree, file and offset. Use this for the Dwarf quest's named calls; it cannot tell which operand the port rejected.
-- [Engine result](../engine/docs/development-status.md): the integrated Godot 4.8 check now exercises the pirate stable through the Quest 37 reload. The 4.7.2 refusal is historical.
-- Run the [dashboard generator](progress/progress_report.py) on `integration/tools`; it writes to `integration/research`, never the frozen public checkout. Its live measurements do not grade quest execution.
-
 ## Role in the port
 
-The engine is a playable early alpha. The December 5 mounted Q37 result
-covers a bounded Seraphim opening loop. It is not a new run on the Godot 4.8
-stable checkout or a claim of retail parity. Passing a component check is not
-whole-game acceptance.
+The engine is a playable early alpha. A prepared Godot 4.8 test reached the
+Quest 37 reload. It did not complete the campaign through ordinary play.
 
 | Tooling | What a passing result can show | Remaining limit |
 |---|---|---|
@@ -159,7 +124,7 @@ work. Tool and test counts do not imply an overall completion percentage.
 |---|---|
 | read a `.pak`, a save, or the script bytecode | [formats/](formats/) |
 | pull something out of a stripped binary | [binary/](binary/) |
-| interpret or check the RE dashboard | [generator and provenance](binary/README.md#re-progress-dashboard) |
+| inspect research coverage and follow references | [Research Explorer](#portable-relations-database) |
 | restore a scene unit or GPU trace from a trusted manifest | [scene restore](system/restore_cold_unit.py), [trace restore](system/restore_gpu_trace.py) |
 | understand the historical community survey | [vk/](vk/) |
 | watch, patch or trace the running game | [live/](live/) |
@@ -181,8 +146,7 @@ evidence without replacing existing files; they do not replay a trace.
 ```
 formats/         one parser per file format the game ships
 binary/          static recovery and native corpus navigation
-progress/        research corpus classification, evidence history and dashboard
-workspace/       checkout guards, workflow helpers and retention checks
+progress/        portable database export and offline Research Explorer
 live/            the running process, and the machine it runs on
 parity/          decoder comparisons, regression gates and findings-log validation
 drive/           front-ends that play the game and capture what it drew
@@ -199,6 +163,7 @@ Some scripts honor these variables; they are not universal overrides:
 ```sh
 export SACRED_INSTALL=/path/to/your/sacred/install
 export SACRED_PORT=/path/to/the/engine/checkout   # only the tools that drive it
+export OPENHEILIG_EVIDENCE=/absolute/private/output   # outside both repositories and game data
 ```
 
 **Correction, 2026-10-05:** the earlier promise that these two variables made
@@ -214,13 +179,8 @@ Start with explicit-input readers such as `formats/pak.py`,
 supply your own files. Do not copy our private install, launcher, captures or
 databases to make a corpus-specific recipe run.
 
-Shell wrappers using `harness.sh` run the offline branch and routing
-preflight. They report Graft freshness without rebuilding or requiring
-a graph. The native release check remains independent.
-
-The integrated harness isolates new outputs in `evidence/runs/` and
-refuses the old fixed-path capture observer. Do not use manual legacy
-preloads as a health check or to bypass native launch controls.
+Workspace-only capture, retention and publication controls are not prerequisites
+for the portable viewer. Do not run native capture scripts as a health check.
 
 `parity/start_scene_gate.sh` is a world-only regression ratchet that can
 update its baseline. It is not zero-difference retail equality and does not
@@ -237,7 +197,7 @@ output (`live/altest`, `shim/*.so`) is regenerable and untracked.
 This is one of three repositories:
 
 - [engine](https://github.com/openheilig/engine) — the reimplementation: an open Sacred Gold engine on
-  Godot that reads your own retail install. Use the private 4.8 integration branch for development.
+  Godot 4.8 stable that reads your own retail install.
 - [research](https://github.com/openheilig/research) — what the formats are, and how each finding was
   established.
 

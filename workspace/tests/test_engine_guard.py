@@ -93,6 +93,7 @@ class EngineGuardTests(unittest.TestCase):
             "import sys\nfrom pathlib import Path\n"
             "sys.exit(sys.argv[1:] != ['check'] or Path(__file__).with_suffix('.stale').exists())\n")
         shutil.copy2(WORKSPACE / 'retention.py', workspace)
+        shutil.copy2(WORKSPACE / 'publication.py', workspace)
         system = workspace.parent / 'system'
         system.mkdir()
         shutil.copy2(WORKSPACE.parent / 'system/restore_cold_unit.py', system)
@@ -282,6 +283,84 @@ class EngineGuardTests(unittest.TestCase):
         self.assertEqual((target / 'main.gd').read_text(), 'extends Control\n')
         self.assertFalse((target / 'draft.md').exists())
         self.assertEqual(self.git(target, 'rev-list', '--count', 'HEAD'), '1')
+
+    def test_current_review_pairs_moves_and_preserves_nonrelease_files(self):
+        old = self.dev / 'checks'
+        old.mkdir()
+        (old / 'walk_check.gd').write_text('extends Node\n')
+        self.git(self.dev, 'add', 'checks')
+        self.record(self.dev, 'old check')
+        self.git(self.dev, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        (old / 'ui').mkdir()
+        (old / 'walk_check.gd').rename(old / 'ui/walk_check.gd')
+        (self.dev / 'README.md').write_text('Godot 4.8 stable\n')
+        (self.dev / 'draft.md').write_text('internal working notes\n')
+        self.git(self.dev, 'add', 'checks', 'README.md', 'draft.md')
+        self.record(self.dev, 'move and document')
+        review = self.doctor('review', '--current')
+        self.assertIn(b'checks/ui/walk_check.gd', review)
+        self.assertIn(b'checks/walk_check.gd', review)
+        self.assertIn(b'Godot 4.8 stable', review)
+        self.assertNotIn(b'internal working notes', review)
+        self.doctor('review', '--current', 'README.md', ok=False)
+        self.doctor('export', '--current', '--approve', review.split()[-1], ok=False)
+        (old / 'ui/walk_check.gd').unlink()
+        self.git(self.dev, 'add', 'checks')
+        self.record(self.dev, 'unpaired deletion')
+        self.doctor('review', '--current', ok=False)
+
+    def test_current_review_refuses_sensitive_content_and_unapproved_binaries(self):
+        for text in ('/home/person/private', 'token="sensitive"', 'Godot 4.' + '7.2 stable'):
+            (self.dev / 'README.md').write_text(text)
+            self.git(self.dev, 'add', 'README.md')
+            self.record(self.dev, 'unsafe documentation')
+            self.doctor('review', '--current', ok=False)
+        (self.dev / 'README.md').write_text('safe\n')
+        image = self.dev / 'docs/screenshots/engine-banner.jpg'
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b'not approved')
+        self.git(self.dev, 'add', 'docs', 'README.md')
+        self.record(self.dev, 'unreviewed media')
+        self.doctor('review', '--current', ok=False)
+
+    def test_current_release_contains_explorer_but_not_private_helpers(self):
+        tools = self.guard.parents[1]
+        (tools / 'progress/explorer.py').write_text('print("read only")\n')
+        self.git(tools, 'add', 'progress')
+        self.record(tools, 'portable viewer')
+        review = self.doctor('--repo', 'tools', 'review', '--current')
+        report, diff = review.split(b'\ndiff --git ', 1)
+        self.assertIn('workspace/engine_guard.py', json.loads(report)['held'])
+        self.assertNotIn(b'engine_guard.py', diff)
+        self.assertIn(b'progress/explorer.py', diff)
+        digest = review.split()[-1]
+        patch = self.doctor('--repo', 'tools', 'export', '--current', '--approve', digest)
+        target = self.root / 'clean'
+        self.git(self.root, 'clone', '-q', self.root / 'tools.git', target)
+        self.git(target, 'apply', '--index', Path(patch.decode().strip()))
+        self.assertEqual((target / 'progress/explorer.py').read_text(), 'print("read only")\n')
+        self.assertFalse((target / 'workspace').exists())
+
+    def test_current_review_pins_media_and_refuses_a_replacement(self):
+        image = self.dev / 'docs/screenshots/engine-banner.jpg'
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b'approved\0image')
+        pins = self.private / 'audit/public-assets.sha256'
+        pins.parent.mkdir(exist_ok=True)
+        pins.write_text(hashlib.sha256(image.read_bytes()).hexdigest() + '  engine/docs/screenshots/engine-banner.jpg\n')
+        self.git(self.dev, 'add', 'docs')
+        self.record(self.dev, 'reviewed banner')
+        digest = self.doctor('review', '--current').split()[-1]
+        self.doctor('export', '--current', '--approve', '0'*64, ok=False)
+        path = self.doctor('export', '--current', '--approve', digest).decode().strip()
+        clone = self.root / 'release'
+        self.git(self.root, 'clone', '-q', self.upstream, clone)
+        self.git(clone, 'apply', '--index', path)
+        self.assertEqual((clone / image.relative_to(self.dev)).read_bytes(), image.read_bytes())
+        image.write_bytes(b'changed\0image')
+        self.git(self.dev, 'add', 'docs')
+        self.record(self.dev, 'changed image')
+        self.doctor('review', '--current', ok=False)
 
     def test_grouped_check_review_does_not_admit_fixtures_or_probes(self):
         group = self.dev / 'checks/ui'

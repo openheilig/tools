@@ -52,9 +52,42 @@ Naming rules are in
 `./doctor` checks all three repositories. Use `--repo engine`, `--repo research`
 or `--repo tools` before a command to scope it. The only development branches
 are `integration/engine-4.8`, `integration/research` and `integration/tools`.
-All three shared repositories reject direct pushes. Research and tools
-patches must select existing public text paths, not private-only files or
-the findings ledger. For example:
+All three shared repositories reject direct pushes. To update the public
+repositories, review each **current** profile from the workspace root:
+
+```sh
+./doctor --repo engine review --current
+./doctor --repo research review --current
+./doctor --repo tools review --current
+```
+
+Review the diff, changed binary identities and held paths before approval.
+For each repository substitute its own digest and name:
+
+```sh
+./doctor --repo engine export --current --approve "$DIGEST"
+```
+
+The output is a Git binary patch and a **private** JSON receipt. Check the
+patch SHA-256 against the receipt. In a separate fresh clone of that public
+repository, verify a clean tree and that `HEAD` equals the receipt's `base`,
+then use `git apply --check --index` and `git apply --index` with the patch
+path. Test the three sibling clones together before committing. Publish
+only that reviewed change from the independent clone after explicit owner
+approval of the destination and branch. Never publish an integration
+commit, its ancestors, the receipt, recovery files or workspace tooling.
+
+The current profiles include authored source, component checks, paired
+moves, public documentation, Explorer and its portable snapshot. Review
+media independently and pin only approved files in the private
+`audit/public-assets.sha256` inventory (`SHA256`, two spaces, `repo/path`).
+An unapproved or changed image, chart or database blocks export. Review
+the viewer's archive digest and its schema before renewing a snapshot pin.
+A new file outside the profile stays private. Unpaired deletions of selected
+source files are refused. No operation here changes a remote.
+
+For a narrower **explicit-path** patch, research and tools still require
+existing public text paths, not private-only files or the findings ledger:
 
 ```sh
 ./doctor --repo research review formats/footprints.md
@@ -93,12 +126,12 @@ For a **local source patch**, start from a clean integration checkout:
 ```sh
 ./doctor review world/chapter_two.gd world/chapter_two.gd.uid
 # Inspect every hunk. Supply the printed digest only if you approve this exact change.
-./doctor export --approve \"$DIGEST\" world/chapter_two.gd world/chapter_two.gd.uid
+./doctor export --approve "$DIGEST" world/chapter_two.gd world/chapter_two.gd.uid
 ```
 
 The approval binds the cached public base, integrated commit, selected
 paths and exact patch. Export also requires matching live `origin/main`.
-Only explicitly named regular text sources are eligible. No directories,
+In explicit-path mode only named regular text sources are eligible. No directories,
 private notes, raw data, Git ancestry or automatic publication. A filter
 cannot prove authorship or secrecy: review the patch and its dependencies,
 then apply and test it only in an independent clean public clone at the

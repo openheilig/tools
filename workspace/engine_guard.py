@@ -315,10 +315,12 @@ def main():
         '--refresh', action='store_true', help='rebuild the private code and research graphs first')
     sub.add_parser('retention', help='report work, evidence and scratch inventory drift; never delete').add_argument(
         '--refresh', action='store_true', help='inventory current workspace roots without following links')
-    sub.add_parser('review', help='print proposed public patch and approval digest').add_argument('paths', nargs='+')
+    review = sub.add_parser('review', help='print public diff and approval digest')
     export = sub.add_parser('export', help='write the approved patch to a new private directory; never push')
     export.add_argument('--approve', required=True)
-    export.add_argument('paths', nargs='+')
+    for command in (review, export):
+        command.add_argument('--current', action='store_true', help='review the repository release profile')
+        command.add_argument('paths', nargs='*')
     args = parser.parse_args()
     op = args.operation
     if op in (None, 'startup', 'harness', 'nas'):
@@ -388,9 +390,20 @@ def run(args):
         print(f'{BRANCH} @ {tip[:12]} | cached origin/main {base[:12]} included | '
               'public main clean | hooks and routing active')
         return
-    patch, digest = reviewed_patch(base, tip, args.paths)
+    require(args.current != bool(args.paths), 'choose --current or explicit source paths, not both')
+    report = None
+    if args.current:
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, str(SCRIPT.parent))
+        from publication import current_patch
+        patch, digest, preview, report = current_patch(PUBLIC.name, ENGINE, PRIVATE, base, tip, ENV, PRIVATE_TEXT)
+    else:
+        patch, digest = reviewed_patch(base, tip, args.paths)
+        preview = patch
     if op == 'review':
-        sys.stdout.buffer.write(patch + f'\nApproval SHA-256: {digest}\n'.encode())
+        if report:
+            print(json.dumps(report, indent=2), flush=True)
+        sys.stdout.buffer.write(preview + f'\nApproval SHA-256: {digest}\n'.encode())
         return
     require(args.approve == digest, 'approval does not match; review the exact patch again')
     exports = PRIVATE / 'evidence/exports'
@@ -398,6 +411,8 @@ def run(args):
     exports.mkdir(mode=0o700, parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix=f'{PUBLIC.name}-export-', dir=exports)) / f'{PUBLIC.name}.patch'
     output.write_bytes(patch)
+    if report:
+        output.with_suffix('.json').write_text(json.dumps(report, indent=2) + '\n')
     print(output)
 
 

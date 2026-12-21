@@ -569,7 +569,7 @@ def dashboard(entries):
              'Supported counts include inferred assessments. Reviewed counts are separate. '
              'A dash means no denominator. Unmapped owners stay in the global total.', '',
              '[Semantic evidence](assessments/semantics.json) · [Method](engine/progress-method.md) · '
-             '[Behaviour catalogue](../engine/docs/behaviours.json) · [History](progress/coverage-history.json)', '',
+             '[Behaviour catalogue](https://github.com/openheilig/engine/blob/main/docs/behaviours.json) · [History](#inventory-history)', '',
              '| Threshold | Supported / inventory | Reviewed | Native bytes / inventory | Reviewed bytes |',
              '|---|---:|---:|---:|---:|']
 

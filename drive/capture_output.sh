@@ -3,8 +3,7 @@
 new_capture() {
     umask 077
     drive=$(cd -P -- "$(dirname -- "$0")" && pwd) || exit 1
-    private=$(cd -P -- "$drive/../../../.." && pwd) || exit 1
-    workflow=$private/evidence/runs/captures
+    workflow=${OPENHEILIG_EVIDENCE:?Source harness.sh first}/captures
     [ "$(realpath -m "$workflow")" = "$workflow" ] || exit 1
     mkdir -p "$workflow" || exit 1
     case $1 in ''|*[!A-Za-z0-9_-]*) echo 'Invalid capture label' >&2; exit 1;; esac

@@ -86,6 +86,23 @@ class ExplorerTests(unittest.TestCase):
         self.assertIn('Fading Spirit', self.page('/creatures?q=fading'))
         self.assertEqual(self.db.execute('SELECT sum(creature),sum(npc_count) FROM entity').fetchone(), (473, 99560))
 
+    def test_scoped_placement_names_and_german_search(self):
+        for path in ('/names?q=Prutuk', '/creatures?q=Prutuk', '/items?q=Prutuk', '/npcs?q=Prutuk'):
+            self.assertIn('Prutuk', self.page(path))
+        names = self.page('/npcs?id=146')
+        self.assertIn('Captain of the Ice Elves', names)
+        self.assertIn('Ice Elf', names)
+        self.assertIn('TYPE_NPC_EISELF_CHAMP', names)
+        self.assertIn('Piraten_Pferdehaendler', self.page('/names?q=Pferdeh%C3%A4ndler'))
+        self.assertIn('TYPE_NPC_HOELLE', self.page('/items?q=H%C3%B6lle'))
+        self.assertIn('Daemon Projection', self.page('/npcs?id=707'))
+        self.assertIn('Inactive slot · 10', self.page('/items?q=10'))
+        self.assertIn('Unnamed texture slot · 25535', self.page('/textures?id=25535'))
+        self.assertEqual(self.db.execute(
+            "SELECT offset,label FROM placement_name WHERE tree=1 AND file='funkcode' AND offset IN (257581,257959) ORDER BY offset"
+        ).fetchall(), [(257581, 'Captain of the Ice Elves'), (257959, 'Ice Elf')])
+        self.assertNotIn('/creatures?id=707', self.page('/npcs?id=707'))
+
     def test_graph_and_correspondences(self):
         evidence = json.loads((explorer.RESEARCH / 'assessments/semantics.json').read_text())
         for row in evidence['cross_build']:
@@ -139,7 +156,7 @@ class ExplorerTests(unittest.TestCase):
         self.assertIn('Busch 1', self.page('/items?q=8192'))
         self.assertIn('Inactive: TYPE_WEAPON_163', self.page('/items?q=2163'))
         self.assertIn('Sprite: MIX2101.444', self.page('/items?q=18362'))
-        self.assertEqual(explorer.item_name(self.db, 29185), '29185')
+        self.assertEqual(explorer.item_name(self.db, 29185), 'Unresolved type · 29185')
         self.assertEqual(explorer.script_label(self.db, 'procedure', 20, 0), 'No procedure · 0')
         self.assertIn('q=599', self.page('/items?q=TYPE_NATURE_WOLF_VAMP2'))
         self.assertIn('WOLF.GRN', self.page('/items?q=599'))

@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 ARCHIVE = 'openheilig-relations.sqlite.gz'
 RESEARCH = Path(__file__).resolve().parent.parent.parent / 'research'
-SHA256 = '6bbf9000cbba320053dc581ba3772b50829e0c33bf6337a2ce31482cbbdc135a'
+SHA256 = 'f6fbfa58fe144749dd3e16edaf0d8c6e862b32afc14aafb56b159162f88105cd'
 LIMIT = 30
 # Ship the six authored cross-build correspondences with this
 # snapshot so the downloaded script works alone. Tests check semantics.json.
@@ -48,11 +48,15 @@ def database(path):
         yield copy.as_uri() + '?mode=ro&immutable=1'
 
 
+def fold(text):
+    return text.casefold().replace('ä', 'ae').replace('ö', 'oe').replace('ü', 'ue')
+
+
 @contextmanager
 def connect(uri):
     with closing(sqlite3.connect(uri, uri=True)) as db:
         db.execute('PRAGMA query_only=ON')
-        db.create_function('fold', 1, str.casefold, deterministic=True)
+        db.create_function('fold', 1, fold, deterministic=True)
         yield db
 
 
@@ -107,7 +111,13 @@ def label(db, kind, key, scope='', fallback=None):
     ).fetchone()
     if row:
         return f'{row[0]} · {key}'
-    return str(key) if fallback is None else fallback
+    if fallback is not None:
+        return fallback
+    if kind == 'texture':
+        return f'Unnamed texture slot · {key}'
+    if kind == 'material':
+        return f'Unnamed material · {key}'
+    return str(key)
 
 
 def script_label(db, kind, tree, key):
@@ -530,8 +540,8 @@ def entities(db, path, args):
         params.append(key)
     elif q:
         sql += """ AND (CAST(type AS TEXT)=? OR type IN (SELECT id FROM labels WHERE scope=''
-            AND kind IN ('creature','equipment','item','internal','type_key') AND instr(fold(label),?)))"""
-        params.extend([q, q.casefold()])
+            AND kind IN ('creature','equipment','item','internal','type_key','placement') AND instr(fold(label),?)))"""
+        params.extend([q, fold(q)])
     offset = (page - 1) * LIMIT
     rows = db.execute(sql + ' ORDER BY type LIMIT ? OFFSET ?', (*params, LIMIT+1, 0 if key is not None else offset)).fetchall()
     if not rows:
@@ -545,7 +555,14 @@ def entities(db, path, args):
                 target['tree'] = tree
                 count = db.execute('SELECT instances FROM npc_usage WHERE type=? AND tree=?', (t, tree)).fetchone()[0]
             binding = texture_link(db, skin) if skin else 'Model default' if model is not None else 'No model'
-            records.append((link(path, item_name(db, t), **target), model_link(db, model) if model is not None else None,
+            display = item_name(db, t)
+            if q and fold(q) not in fold(display):
+                matches = [alias for alias, in db.execute(
+                    "SELECT label FROM labels WHERE kind='placement' AND scope='' AND id=? AND instr(fold(label),?)",
+                    (t, fold(q)))]
+                if matches:
+                    display += ' · Placement: ' + ' / '.join(matches)
+            records.append((link(path, display, **target), model_link(db, model) if model is not None else None,
                             binding, link('/npcs', count, **target) if count else None))
         out += table('Name and type|Model|Skin override|NPC references', records)
     else:
@@ -557,6 +574,7 @@ def entities(db, path, args):
         if model is not None:
             right.insert(0, ('Model', model_link(db, model)))
         out += relation_map(PAGES[path], name, left, right)
+        out += name_evidence(db, t)
         out += table('Relation|Record', left + right)
         out += table('Binding|Texture', bindings, 'No model texture binding recorded.')
         if cls is not None:
@@ -569,7 +587,8 @@ def entities(db, path, args):
                     (wearer, link('/items', item_name(db, mesh), q=mesh)) for wearer, mesh in variants))
         if not npc:
             return out
-        sites = db.execute('''SELECT tree,file,offset,main_hand,off_hand FROM npc
+        sites = db.execute('''SELECT tree,file,offset,main_hand,off_hand,label FROM npc
+            LEFT JOIN placement_name USING(tree,file,offset)
             WHERE type=? AND (? IS NULL OR tree=?) ORDER BY tree,file,offset LIMIT ? OFFSET ?''',
             (t, tree, tree, LIMIT+1, offset)).fetchall()
         more = len(sites) > LIMIT
@@ -577,9 +596,9 @@ def entities(db, path, args):
         def hand(item):
             return link('/items', item_name(db, item), q=item) if item else None
 
-        out += '<h2>Script references</h2>' + table('Tree|File|Offset|Main hand|Off hand', (
-            (link('/npcs', n, id=t, tree=n), file, pos, hand(main), hand(off))
-            for n, file, pos, main, off in sites[:LIMIT]))
+        out += '<h2>Script references</h2>' + table('Placement name|Tree|File|Offset|Main hand|Off hand', (
+            (escape(alias) if alias else None, link('/npcs', n, id=t, tree=n), file, pos, hand(main), hand(off))
+            for n, file, pos, main, off, alias in sites[:LIMIT]))
     pager = [link(path, title, **{**args, 'page': n}) for title, n, show in
              [('Previous', page-1, page > 1), ('Next', page+1, more)] if show]
     return out + f'<div class="pager">Page {page} {" ".join(pager)}</div>'
@@ -628,7 +647,7 @@ def assets(db, path, args):
     params = [kind]
     if q:
         sql += ' AND (CAST(a.id AS TEXT)=? OR instr(fold(coalesce(l.label,?)),?))'
-        params.extend([q, '', q.casefold()])
+        params.extend([q, '', fold(q)])
     for field, value in [('a.id', key), ('a.scope', str(model) if model is not None else None), ('a.state', state or None)]:
         if value is not None:
             sql += f' AND {field}=?'
@@ -697,19 +716,40 @@ def asset_detail(db, kind, key, scope, status):
             + table('Relation|Record', left + right, 'No linked records.') + details)
 
 
+def name_evidence(db, key):
+    sources = {'item': 'Type name', 'equipment': 'Equipment descriptor', 'type_key': 'Compiled symbol',
+               'internal': 'Internal name', 'sprite_ref': 'Sprite reference'}
+    rows = [(sources[k], escape(value)) for k, value in db.execute(
+        "SELECT kind,label FROM labels WHERE scope='' AND id=? AND kind IN ('item','equipment','type_key','internal','sprite_ref')",
+        (key,))]
+    rows.extend((f'English placement · {count} site' + ('s' if count != 1 else ''), escape(name)) for name, count in db.execute(
+        '''SELECT label,count(*) FROM npc JOIN placement_name USING(tree,file,offset)
+           WHERE type=? GROUP BY label ORDER BY count(*) DESC,label''', (key,)))
+    return '<h2>Name sources</h2>' + table('Source|Name', rows, escape(item_name(db, key)))
+
+
 def item_name(db, key):
     for kind, prefix in [
         ('item', ''),
         ('creature', ''),
         ('equipment', ''),
+        ('placement', 'Placement: '),
         ('type_key', 'Type: '),
         ('internal', 'Internal: '),
         ('sprite_ref', 'Sprite: '),
     ]:
+        if kind == 'placement':
+            aliases = [r[0] for r in db.execute("SELECT label FROM labels WHERE kind='placement' AND scope='' AND id=? ORDER BY label", (key,))]
+            if aliases:
+                return prefix + ' / '.join(aliases) + f' · {key}'
+            continue
         value = label(db, kind, key, fallback='')
         if value:
             return prefix + value
-    return str(key)
+    row = db.execute('SELECT category FROM item WHERE type=?', (key,)).fetchone()
+    if not row:
+        return str(key)
+    return ('Inactive slot' if not row[0] else 'Unresolved type') + f' · {key}'
 
 
 def browse(db, path, args):
@@ -747,12 +787,12 @@ def browse(db, path, args):
     title = PAGES[path]
     if path == '/names':
         choose('kind', [x[0] for x in db.execute('SELECT DISTINCT kind FROM labels')])
-        hint = 'Name or ID, e.g. Dwarf, Weapon Lore, 4053'
+        hint = 'Name, placement alias, German identifier or ID, e.g. Prutuk, Pferdehändler, 4053'
         query = 'SELECT kind,scope,id,label FROM labels'
         order = 'kind,scope,id,label'
         headers = 'Name|Kind|Scope|ID'
         if q:
-            where('(instr(fold(label),?) OR CAST(id AS TEXT)=?)', q.casefold(), q)
+            where('(instr(fold(label),?) OR CAST(id AS TEXT)=?)', fold(q), q)
 
         def cells(kind, scope, key, text):
             name = escape(text)
@@ -762,6 +802,8 @@ def browse(db, path, args):
                     if kind == 'hero'
                     else link('/animations', text, body=key)
                 )
+            elif kind == 'placement':
+                name = link('/npcs', text, id=key)
             elif kind in ('equipment', 'creature'):
                 name = link('/equipment' if kind == 'equipment' else '/creatures', text, id=key)
             elif kind in ('item', 'type_key', 'internal', 'sprite_ref'):
@@ -805,7 +847,7 @@ def browse(db, path, args):
             clauses.append(
                 "(build,address) IN (SELECT scope,id FROM labels WHERE kind IN ('function','purpose','vtable_slot') AND instr(fold(label),?))"
             )
-            values.append(q.casefold())
+            values.append(fold(q))
             for (b, a), role in ROLES.items():
                 if q.lower() in role.lower():
                     clauses.append('(build=? AND address=?)')
@@ -827,7 +869,7 @@ def browse(db, path, args):
             else:
                 where(
                     "(tree,quest_id) IN (SELECT CAST(scope AS INTEGER),id FROM labels WHERE kind IN ('quest','quest_hook') AND instr(fold(label),?))",
-                    q.casefold(),
+                    fold(q),
                 )
         vectors = {}
 
@@ -851,8 +893,8 @@ def browse(db, path, args):
                 where('type=?', identifier)
             else:
                 where(
-                    "type IN (SELECT id FROM labels WHERE kind IN ('item','equipment','creature','type_key','internal','sprite_ref') AND instr(fold(label),?))",
-                    q.casefold(),
+                    "type IN (SELECT id FROM labels WHERE kind IN ('item','equipment','creature','type_key','internal','sprite_ref','placement') AND instr(fold(label),?))",
+                    fold(q),
                 )
         for key, relation in [('set_id', 'set_member'), ('modifier', 'modifier_item')]:
             if key in args:
@@ -895,8 +937,8 @@ def browse(db, path, args):
             where(
                 """(model IN (SELECT id FROM labels WHERE kind='model' AND instr(fold(label),?))
                      OR (model,animation) IN (SELECT CAST(scope AS INTEGER),id FROM labels WHERE kind='animation' AND instr(fold(label),?)))""",
-                q.casefold(),
-                q.casefold(),
+                fold(q),
+                fold(q),
             )
         if 'animation' in args:
             where('animation=?', number(args['animation']))
@@ -954,16 +996,7 @@ def browse(db, path, args):
             out += table('Relation|Record', item_sets + modifiers)
         if bindings:
             out += table('Binding|Texture', bindings)
-        out += table(
-            'Identifier|Value',
-            (
-                (kind, escape(value))
-                for kind, value in db.execute(
-                    "SELECT kind,label FROM labels WHERE scope='' AND id=? AND kind IN ('type_key','internal','sprite_ref')",
-                    (item,),
-                )
-            ),
-        )
+        out += name_evidence(db, item)
     elif path == '/animations' and q and len(rows) == 1:
         hero, body, model, motion, clip, _ = rows[0]
         out += relation_map(

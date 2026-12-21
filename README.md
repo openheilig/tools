@@ -85,10 +85,16 @@ unused assets. Use the matching version of the viewer and archive.
 
 ### Rebuild the snapshot
 
-Run `python3 -B progress/public_relations.py NATIVE CATALOGUE OUTPUT` from
+Run `python3 -B progress/public_relations.py NATIVE CATALOGUE OUTPUT GLOBAL_RES` from
 the tools checkout beside the matching engine checkout. Supply read-only
 snapshots of the native index and schema 29 catalogue. Use a new output
 path outside the repositories. Neither source database is a release file.
+For version 6, `GLOBAL_RES` is the matching English `scripts/us/global.res`
+from your installation. The exporter checks both the file and the allowed
+placement name set. It stores only the name and resource hash per script
+site, never the resource file. Search `placement` in the Names kind filter
+to see aliases. German `ä`, `ö`, `ü` and `ß` match `ae`, `oe`, `ue` and
+`ss` without changing the displayed spelling.
 
 The export keeps numerical IDs and offsets, source hashes, classification
 reasons, grades, scoped names and research titles. It omits paths,

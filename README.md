@@ -25,8 +25,11 @@ authorize or qualify their execution.
 
 ## Portable relations database
 
-Launch **OpenHeilig Research Explorer** from the tools checkout with Python
-3.11 or newer. No packages, network access or game installation are needed.
+[Open Research Explorer online](https://oh.rlinev.ru/relationsdb/) to browse the
+public snapshot without installing anything.
+
+**Run offline** from the tools checkout with Python 3.11 or newer. No packages,
+network access or game installation are needed.
 
 ```sh
 python3 progress/explorer.py
@@ -65,6 +68,13 @@ addresses. Function search accepts addresses, builds, source hash fragments
 and identified names or documented purposes. Under **Quests**, choose
 tree 20 and search for 32, then follow 824 → 678 → 677. Select an item set
 or an animation ID to find other items or motion slots that share it.
+
+**Models**, **Materials** and **Textures** search the version 4 snapshot by
+name or ID. Material numbers are local to a model: join `draw_group` to
+`material` on `(model, material)`, then to `model_texture` on `(model, node)`.
+A nonzero `item_model.skin` overrides the model default. `npc_usage` counts
+references by item type and tree, not live spawns. Missing links do not imply
+unused assets. Use the matching version of the viewer and archive.
 
 ### Rebuild the snapshot
 

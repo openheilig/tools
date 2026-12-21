@@ -49,6 +49,13 @@ CATALOGUE = {
     'item': 'type,source,slot,inherited_from,category,base_ref',
     'set_member': 'set_id,ordinal,type',
     'modifier_item': 'modifier,ordinal,type',
+    'models': 'ordinal,length,root_ok',
+    'texture': 'id,width,height,kind',
+    'model_texture': "model,node,texture_id,embedded_bytes,loose_present,bucket IS NOT NULL AS replayed",
+    'material': 'model,material,node',
+    'draw_group': 'model,group_id,form_mesh,material',
+    'item_model': 'type,ordinal,skin',
+    'model_animation': 'model,motion,animation',
 }
 
 VOCAB = {
@@ -102,7 +109,11 @@ def project(db, name, query):
 LABELS = {
     'hero': "SELECT '',hero_type,hero_name FROM catalogue.hero",
     'body': "SELECT '',body,CASE body WHEN 6 THEN 'Vampiress — Day' WHEN 7 THEN 'Vampiress — Night' ELSE hero_name END FROM catalogue.hero",
-    'model': "SELECT '',model,body_name FROM catalogue.hero",
+    'model': "SELECT '',ordinal,name FROM catalogue.models",
+    'texture': "SELECT '',id,name FROM catalogue.texture",
+    'material': 'SELECT model,material,name FROM catalogue.material',
+    'lookup': 'SELECT model,node,lookup_name FROM catalogue.model_texture',
+    'clip': "SELECT '',ordinal,name FROM catalogue.asset WHERE kind=65",
     'animation': 'SELECT model,animation,animation_name FROM catalogue.hero_animation',
     'skill': "SELECT '',id,name FROM catalogue.skill",
     'creature': "SELECT '',type,name FROM catalogue.creatures",
@@ -184,7 +195,14 @@ def export(native, catalogue, output):
             db.execute('CREATE INDEX calls ON procedure_edge(tree,caller)')
             db.execute('CREATE INDEX vectors ON procedure(tree,vector)')
             add_labels(db)
-            db.execute('PRAGMA user_version=3')
+            project(db, 'npc_usage', 'SELECT type,tree,count(*) AS instances FROM catalogue.npc GROUP BY type,tree')
+            for name, keys in [('models', 'ordinal'), ('texture', 'id'), ('model_texture', 'model,node'),
+                               ('material', 'model,material'), ('draw_group', 'model,material'),
+                               ('item_model', 'ordinal'), ('model_animation', 'model'), ('npc_usage', 'type')]:
+                db.execute(f'CREATE INDEX by_{name} ON {name}({keys})')
+            db.execute('CREATE INDEX by_texture_id ON model_texture(texture_id)')
+            db.execute('CREATE INDEX by_skin ON item_model(skin)')
+            db.execute('PRAGMA user_version=4')
         output.hardlink_to(candidate)
 
 

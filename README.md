@@ -25,8 +25,11 @@ authorize or qualify their execution.
 
 ## Portable relations database
 
-Launch **OpenHeilig Research Explorer** from the tools checkout with Python
-3.11 or newer. No packages, network access or game installation are needed.
+[Open Research Explorer online](https://oh.rlinev.ru/relationsdb/) to browse the
+public snapshot without installing anything.
+
+**Run offline** from the tools checkout with Python 3.11 or newer. No packages,
+network access or game installation are needed.
 
 ```sh
 python3 progress/explorer.py

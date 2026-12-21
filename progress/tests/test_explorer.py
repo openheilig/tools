@@ -53,6 +53,20 @@ class ExplorerTests(unittest.TestCase):
         self.assertIn('No outgoing calls', self.page('/procedure?tree=20&vector=677'))
         self.assertIn('hero=6" aria-current="page"', self.page('/heroes?hero=6'))
 
+    def test_asset_scope_and_resolution(self):
+        results = self.page('/models?q=GLADIATOR.GRN')
+        self.assertIn('/models?id=589', results)
+        self.assertIn('/models?id=1170', results)
+        model = self.page('/models?id=589')
+        self.assertIn('model=589&amp;id=0', model)
+        self.assertIn('Motion slots', model)
+        self.assertIn('GLADIATOR_BODY.TGA', self.page('/materials?model=589&id=0'))
+        self.assertIn('model=589&amp;id=0', self.page('/textures?id=7205'))
+        self.assertIn('Unresolved</td>', self.page('/materials?state=Unresolved'))
+        self.assertNotIn('Archive</td>', self.page('/materials?state=Unresolved'))
+        self.assertIn('page=2', self.page('/textures'))
+        self.assertIn('/models?id=', self.page('/items?q=599'))
+
     def test_graph_and_correspondences(self):
         evidence = json.loads((explorer.RESEARCH / 'assessments/semantics.json').read_text())
         for row in evidence['cross_build']:

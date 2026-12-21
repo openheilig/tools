@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 ARCHIVE = 'openheilig-relations.sqlite.gz'
 RESEARCH = Path(__file__).resolve().parent.parent.parent / 'research'
-SHA256 = '0f99a0dd1a80bd4f1a3606ea85ac1ab0d8b84d905a23edcf44dcbe2393590251'
+SHA256 = 'e0330beb1125489f340a881e4c4581ff73fdd22ac232773f61f7279530363b97'
 LIMIT = 30
 # Ship the six authored cross-build correspondences with this
 # snapshot so the downloaded script works alone. Tests check semantics.json.
@@ -39,7 +39,7 @@ def database(path):
         digest = hashlib.sha256()
         with opener(path, 'rb') as src, copy.open('xb') as out:
             while block := src.read(1024 * 1024):
-                if out.tell() + len(block) > 110 * 1024 * 1024:
+                if out.tell() + len(block) > 128 * 1024 * 1024:
                     raise ValueError('Snapshot exceeds the expected size')
                 digest.update(block)
                 out.write(block)
@@ -277,7 +277,7 @@ def heroes(db, args):
     out += table(
         'Body|Model|Motions|Distinct clips',
         (
-            (link('/animations', label(db, 'body', b), body=b), escape(label(db, 'model', model)), n, clips)
+            (link('/animations', label(db, 'body', b), body=b), model_link(db, model), n, clips)
             for b, model, n, clips in bodies
         ),
     )
@@ -423,7 +423,137 @@ PAGES = {
     '/quests': 'Quests',
     '/items': 'Items',
     '/animations': 'Animations',
+    '/models': 'Models',
+    '/textures': 'Textures',
+    '/materials': 'Materials',
 }
+
+
+def model_link(db, model):
+    return link('/models', label(db, 'model', model), id=model)
+
+
+def texture_link(db, texture):
+    return link('/textures', label(db, 'texture', texture), id=texture) if texture is not None else '—'
+
+
+def material_link(db, model, material):
+    return link('/materials', label(db, 'material', material, model), model=model, id=material)
+
+
+def assets(db, path, args):
+    kind = path[1:-1]
+    title = PAGES[path]
+    page = number(args.get('page', '1'))
+    if not 1 <= page <= 100000:
+        raise ValueError
+    q = args.get('q', '').strip()
+    model = number(args['model']) if args.get('model') else None
+    key = number(args['id']) if 'id' in args else None
+    # Match the replay status before considering embedded or loose fallbacks.
+    status = """CASE WHEN n.model IS NULL THEN 'No node' WHEN NOT n.replayed THEN 'Not replayed'
+        WHEN n.texture_id IS NOT NULL THEN 'Archive' WHEN n.embedded_bytes>0 THEN 'Embedded'
+        WHEN n.loose_present THEN 'Loose' ELSE 'Unresolved' END"""
+    if kind == 'model':
+        query = """SELECT ordinal AS id, '' AS scope, length, CASE WHEN root_ok THEN 'Parsed' ELSE 'Unchecked' END AS state,
+            (SELECT count(*) FROM material WHERE model=ordinal) AS materials,
+            (SELECT count(*) FROM model_animation WHERE model=ordinal) AS motions FROM models"""
+        states = ('Parsed', 'Unchecked')
+        headers = 'Model|Bytes|Root|Materials|Motion slots'
+    elif kind == 'texture':
+        query = """SELECT id, '' AS scope, width,height,kind,
+            CASE WHEN EXISTS(SELECT 1 FROM model_texture WHERE texture_id=t.id)
+                OR EXISTS(SELECT 1 FROM item_model WHERE skin=t.id AND skin<>0)
+                THEN 'Referenced' ELSE 'No known use' END AS state FROM texture t"""
+        states = ('Referenced', 'No known use')
+        headers = 'Texture|Width|Height|Kind code|Usage'
+    else:
+        query = f"""SELECT m.material AS id, CAST(m.model AS TEXT) AS scope,m.node,n.texture_id,{status} AS state
+            FROM material m LEFT JOIN model_texture n USING(model,node)"""
+        states = ('Archive', 'Embedded', 'Loose', 'Unresolved', 'No node', 'Not replayed')
+        headers = 'Material|Model|Node|Texture|Resolution'
+    state = args.get('state', '')
+    options = ''.join(f'<option{" selected" if state == s else ""}>{s}</option>' for s in states)
+    out = f'<h1>{title}</h1><label for="query">{title} by name or ID</label><form action="{path}">'
+    out += f'<input id="query" type="search" name="q" value="{escape(q)}"><label>Status <select name="state"><option value="">All</option>{options}</select></label>'
+    if kind == 'material' and model is not None:
+        out += f'<input type="hidden" name="model" value="{model}">Model {model}'
+    out += f'<button>Search</button><a href="{path}">Clear</a></form>'
+    sql = f"""SELECT a.* FROM ({query}) a LEFT JOIN labels l ON l.kind=? AND l.id=a.id AND l.scope=a.scope
+              WHERE 1"""
+    params = [kind]
+    if q:
+        sql += ' AND (CAST(a.id AS TEXT)=? OR instr(fold(coalesce(l.label,?)),?))'
+        params.extend([q, '', q.casefold()])
+    for field, value in [('a.id', key), ('a.scope', str(model) if model is not None else None), ('a.state', state or None)]:
+        if value is not None:
+            sql += f' AND {field}=?'
+            params.append(value)
+    rows = db.execute(sql + ' ORDER BY a.scope,a.id LIMIT ? OFFSET ?', (*params, LIMIT + 1, (page-1)*LIMIT)).fetchall()
+    if not rows:
+        return out + '<p>No matching records. Try another ID or clear the filters.</p>'
+    rendered = []
+    for i, scope, *values in rows[:LIMIT]:
+        if kind == 'material':
+            node, tex, resolution = values
+            rendered.append((material_link(db, scope, i), model_link(db, scope), node, texture_link(db, tex), resolution))
+        else:
+            anchor = model_link(db, i) if kind == 'model' else texture_link(db, i)
+            rendered.append((anchor, *values))
+    if len(rows) == 1 and page == 1:
+        out += table(headers, rendered)
+        return out + asset_detail(db, kind, i, scope, status)
+    out += table(headers, rendered)
+    for text, n, show in [('Previous', page-1, page > 1), ('Next', page+1, len(rows)>LIMIT)]:
+        if show:
+            out += link(path, text, **{**args, 'page': n}) + ' '
+    return out
+
+
+def asset_detail(db, kind, key, scope, status):
+    left, right = [], []
+    details = ''
+    if kind == 'texture':
+        for model, node in db.execute('SELECT model,node FROM model_texture WHERE texture_id=? ORDER BY model,node', (key,)):
+            left.append((f'Default · node {node}', model_link(db, model)))
+        items = db.execute('SELECT type FROM item_model WHERE skin=? AND skin<>0 ORDER BY type', (key,))
+        right.extend(('Skin override', link('/items', item_name(db, t), q=t)) for t, in items)
+        for m, mat in db.execute('SELECT m.model,m.material FROM material m JOIN model_texture n USING(model,node) WHERE n.texture_id=?', (key,)):
+            left.append((f'Model {m}', material_link(db, m, mat)))
+    else:
+        model = key if kind == 'model' else int(scope)
+        if kind == 'model':
+            for t, skin in db.execute('SELECT type,skin FROM item_model WHERE ordinal=? ORDER BY type', (model,)):
+                left.append(('Skin override' if skin else 'Item', link('/items', item_name(db, t), q=t)))
+            for hero, in db.execute('SELECT DISTINCT hero_type FROM hero_animation WHERE model=?', (model,)):
+                left.insert(0, ('Hero', link('/heroes', label(db, 'hero', hero), hero=hero)))
+            for mat, in db.execute('SELECT material FROM material WHERE model=? ORDER BY material', (model,)):
+                right.append(('Material', material_link(db, model, mat)))
+            clips = db.execute('SELECT motion,animation FROM model_animation WHERE model=? ORDER BY motion', (model,)).fetchall()
+            if clips:
+                details += '<h2>Motion slots</h2>' + table('Motion|Clip', ((motion, escape(label(db, 'clip', clip))) for motion, clip in clips))
+        else:
+            left.append(('Model', model_link(db, model)))
+        groups = db.execute('SELECT group_id,form_mesh,material FROM draw_group WHERE model=? AND (? IS NULL OR material=?) ORDER BY group_id',
+                            (model, None if kind == 'model' else key, None if kind == 'model' else key))
+        details += '<h2>Draw groups</h2>' + table('Group|Mesh|Material slot', groups)
+        nodes = db.execute(f"""SELECT n.node,n.texture_id,{status} FROM model_texture n WHERE n.model=?
+            AND (? IS NULL OR n.node=(SELECT node FROM material WHERE model=? AND material=?)) ORDER BY n.node""",
+            (model, None if kind == 'model' else key, model, key)).fetchall()
+        for node, tex, state in nodes:
+            if tex is not None:
+                right.append((f'Node {node}', texture_link(db, tex)))
+        details += '<h2>Texture lookups</h2>' + table('Lookup|Resolution|Texture', (
+            (escape(label(db, 'lookup', node, model)), state, texture_link(db, tex)) for node, tex, state in nodes))
+    if kind != 'material':
+        condition = 'i.ordinal=?' if kind == 'model' else '''(i.skin=? AND i.skin<>0) OR
+            (coalesce(i.skin,0)=0 AND i.ordinal IN (SELECT model FROM model_texture WHERE texture_id=?))'''
+        usage = db.execute(f'''SELECT i.type,u.tree,u.instances FROM item_model i JOIN npc_usage u USING(type)
+            WHERE {condition} ORDER BY i.type,u.tree''', (key,) if kind == 'model' else (key, key))
+        details += '<h2>NPC references</h2>' + table('Item type|Tree|Instances', (
+            (link('/items', item_name(db, t), q=t), tree, n) for t, tree, n in usage))
+    return (relation_map(kind.title(), label(db, kind, key, scope), left, right)
+            + table('Relation|Record', left + right, 'No linked records.') + details)
 
 
 def item_name(db, key):
@@ -507,7 +637,13 @@ def browse(db, path, args):
             elif kind == 'animation':
                 name = link('/animations', text, animation=key)
             elif kind == 'model':
-                name = link('/animations', text, q=text)
+                name = model_link(db, key)
+            elif kind == 'texture':
+                name = texture_link(db, key)
+            elif kind == 'material':
+                name = material_link(db, scope, key)
+            elif kind == 'lookup':
+                name = link('/models', text, id=scope)
             return name, kind, escape(scope) or '—', key
     elif path == '/functions':
         choose('build', [x[0] for x in db.execute('SELECT build FROM builds ORDER BY build')])
@@ -627,7 +763,7 @@ def browse(db, path, args):
             return (
                 link('/heroes', label(db, 'hero', hero), hero=hero),
                 link(path, label(db, 'body', body), body=body),
-                escape(label(db, 'model', model)),
+                model_link(db, model),
                 link(path, motion, q=motion, body=body),
                 link(path, label(db, 'animation', clip, model), animation=clip),
                 offset,
@@ -662,6 +798,11 @@ def browse(db, path, args):
         item, _, _, _, parent = rows[0]
         if parent is not None:
             item_sets.append(('Inherits from', link(path, item_name(db, parent), q=parent)))
+        for model, skin in db.execute('SELECT ordinal,skin FROM item_model WHERE type=?', (item,)):
+            if model is not None:
+                item_sets.append(('Model', model_link(db, model)))
+            if skin:
+                modifiers.append(('Skin override', texture_link(db, skin)))
         out += relation_map('Item', item_name(db, item), item_sets, modifiers)
         out += table(
             'Identifier|Value',
@@ -704,6 +845,8 @@ def render(db, url):
         content = node(db, args)
     elif path == '/procedure':
         content = script(db, args)
+    elif path in ('/models', '/textures', '/materials'):
+        content = assets(db, path, args)
     elif path in PAGES:
         content = browse(db, path, args)
     else:

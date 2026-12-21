@@ -69,6 +69,13 @@ and identified names or documented purposes. Under **Quests**, choose
 tree 20 and search for 32, then follow 824 → 678 → 677. Select an item set
 or an animation ID to find other items or motion slots that share it.
 
+**Models**, **Materials** and **Textures** search the version 4 snapshot by
+name or ID. Material numbers are local to a model: join `draw_group` to
+`material` on `(model, material)`, then to `model_texture` on `(model, node)`.
+A nonzero `item_model.skin` overrides the model default. `npc_usage` counts
+references by item type and tree, not live spawns. Missing links do not imply
+unused assets. Use the matching version of the viewer and archive.
+
 ### Rebuild the snapshot
 
 Run `python3 -B progress/public_relations.py NATIVE CATALOGUE OUTPUT` from

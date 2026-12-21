@@ -55,6 +55,8 @@ CATALOGUE = {
     'material': 'model,material,node',
     'draw_group': 'model,group_id,form_mesh,material',
     'item_model': 'type,ordinal,skin',
+    'npc': 'tree,file,offset,type,main_hand,off_hand',
+    'armour_switch': 'group_id,ordinal,wearer,mesh',
     'model_animation': 'model,motion,animation',
 }
 
@@ -202,7 +204,24 @@ def export(native, catalogue, output):
                 db.execute(f'CREATE INDEX by_{name} ON {name}({keys})')
             db.execute('CREATE INDEX by_texture_id ON model_texture(texture_id)')
             db.execute('CREATE INDEX by_skin ON item_model(skin)')
-            db.execute('PRAGMA user_version=4')
+            project(db, 'entity', '''
+                SELECT i.type,h.hero_type,c.type IS NOT NULL AS creature,c.class,
+                       e.type IS NOT NULL AS equipment,coalesce(u.refs,0) AS npc_count,
+                       m.ordinal AS model,m.skin
+                FROM catalogue.item i
+                LEFT JOIN catalogue.hero_body h ON h.body=i.type
+                LEFT JOIN catalogue.creatures c ON c.type=i.type
+                LEFT JOIN catalogue.equipment_descriptor e ON e.type=i.type
+                LEFT JOIN main.item_model m ON m.type=i.type
+                LEFT JOIN (SELECT type,sum(instances) AS refs FROM main.npc_usage GROUP BY type) u ON u.type=i.type
+                WHERE h.body IS NOT NULL OR c.type IS NOT NULL OR e.type IS NOT NULL OR u.refs IS NOT NULL
+                   OR m.ordinal IS NOT NULL''')
+            db.execute('CREATE UNIQUE INDEX entity_type ON entity(type)')
+            db.execute('CREATE INDEX entity_model ON entity(model)')
+            db.execute('CREATE UNIQUE INDEX npc_site ON npc(tree,file,offset)')
+            db.execute('CREATE INDEX npc_type ON npc(type,tree,file,offset)')
+            db.execute('CREATE INDEX armour_mesh ON armour_switch(mesh)')
+            db.execute('PRAGMA user_version=5')
         output.hardlink_to(candidate)
 
 

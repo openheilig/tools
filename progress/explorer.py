@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 ARCHIVE = 'openheilig-relations.sqlite.gz'
 RESEARCH = Path(__file__).resolve().parent.parent.parent / 'research'
-SHA256 = 'e0330beb1125489f340a881e4c4581ff73fdd22ac232773f61f7279530363b97'
+SHA256 = '6bbf9000cbba320053dc581ba3772b50829e0c33bf6337a2ce31482cbbdc135a'
 LIMIT = 30
 # Ship the six authored cross-build correspondences with this
 # snapshot so the downloaded script works alone. Tests check semantics.json.
@@ -270,7 +270,15 @@ def heroes(db, args):
         (f'{label(db, "body", b)} · {clips} clips', link('/animations', f'{n} motions', body=b))
         for b, _, n, clips in bodies
     ]
+    assets_by_body = []
+    for body, model, skin in db.execute('SELECT type,model,skin FROM entity WHERE hero_type=? ORDER BY type', (hero,)):
+        form = label(db, 'body', body)
+        right.append((form, model_link(db, model)))
+        bindings, rows = appearance(db, model, skin)
+        right.extend(bindings)
+        assets_by_body.extend((escape(form), model_link(db, model), *row) for row in rows)
     out += relation_map('Hero', label(db, 'hero', hero), left, right)
+    out += '<h2>Body textures</h2>' + table('Form|Model|Binding|Texture', assets_by_body)
     out += table(
         'Campaign|Tree|Quest declarations', ((c, link('/quests', t, tree=t), n) for t, c, n in trees)
     )
@@ -419,6 +427,9 @@ PAGES = {
     '/': 'Overview',
     '/names': 'Names',
     '/heroes': 'Heroes',
+    '/creatures': 'Creatures',
+    '/npcs': 'NPCs',
+    '/equipment': 'Equipment',
     '/functions': 'Functions',
     '/quests': 'Quests',
     '/items': 'Items',
@@ -439,6 +450,139 @@ def texture_link(db, texture):
 
 def material_link(db, model, material):
     return link('/materials', label(db, 'material', material, model), model=model, id=material)
+
+
+def appearance(db, model, skin):
+    """Return graph edges and all bindings, keeping overridden defaults visible."""
+    edges, rows = [], []
+    if skin:
+        if db.execute('SELECT 1 FROM texture WHERE id=?', (skin,)).fetchone():
+            override = texture_link(db, skin)
+            edges.append(('Skin override', override))
+            rows.append(('Skin override', override))
+        else:
+            rows.append(('Unresolved override', skin))
+    for node, tex, embedded, loose, replayed in db.execute(
+        'SELECT node,texture_id,embedded_bytes,loose_present,replayed FROM model_texture WHERE model=? ORDER BY node',
+        (model,),
+    ):
+        source = f'Node {node} · ' + ('Replaced default' if skin else 'Model default')
+        if tex is not None:
+            value = texture_link(db, tex)
+            if not skin:
+                edges.append((source, value))
+        else:
+            status = ('Not replayed' if not replayed else 'Embedded' if embedded else
+                      'Loose' if loose else 'Unresolved')
+            value = escape(label(db, 'lookup', node, model)) + ' · ' + status
+        rows.append((source, value))
+    return edges, rows
+
+
+ENTITY_TYPES = {'/creatures': 'creature', '/npcs': 'npc_count', '/equipment': 'equipment'}
+
+
+def entity_links(db, key):
+    row = db.execute('SELECT hero_type,creature,npc_count,equipment FROM entity WHERE type=?', (key,)).fetchone()
+    if not row:
+        return []
+    links = []
+    if row[0] is not None:
+        links.append(('Hero', link('/heroes', label(db, 'body', key), hero=row[0])))
+    name = item_name(db, key)
+    for path, present in zip(ENTITY_TYPES, row[1:]):
+        if present:
+            links.append((PAGES[path], link(path, name, id=key)))
+    if not links:
+        links.append(('Item', link('/items', name, q=key)))
+    return links
+
+
+def entities(db, path, args):
+    page = number(args.get('page', '1'))
+    if not 1 <= page <= 100000:
+        raise ValueError
+    npc = path == '/npcs'
+    tree = number(args['tree']) if npc and args.get('tree') else None
+    key = number(args['id']) if 'id' in args else None
+    q = args.get('q', '').strip()
+    out = f'<h1>{PAGES[path]}</h1>'
+    if npc:
+        out += '<p>Script references grouped by type, not unique characters or confirmed spawns.</p>'
+    out += (f'<label for="query">Name, type ID or technical identifier</label><form action="{path}">'
+            f'<input id="query" type="search" name="q" value="{escape(q)}">')
+    if npc:
+        if key is not None:
+            out += f'<input type="hidden" name="id" value="{key}">'
+        options = ''.join(f'<option{" selected" if tree == n else ""}>{n}</option>'
+                          for n, in db.execute('SELECT DISTINCT tree FROM npc_usage ORDER BY tree'))
+        out += f'<label>Tree <select name="tree"><option value="">All</option>{options}</select></label>'
+    out += f'<button>Search</button><a href="{path}">Clear</a></form>'
+    sql = f'SELECT type,model,skin,npc_count,class FROM entity WHERE {ENTITY_TYPES[path]}>0'
+    params = []
+    if tree is not None:
+        sql += ' AND type IN (SELECT type FROM npc_usage WHERE tree=?)'
+        params.append(tree)
+    if q:
+        key = None
+    if key is not None:
+        sql += ' AND type=?'
+        params.append(key)
+    elif q:
+        sql += """ AND (CAST(type AS TEXT)=? OR type IN (SELECT id FROM labels WHERE scope=''
+            AND kind IN ('creature','equipment','item','internal','type_key') AND instr(fold(label),?)))"""
+        params.extend([q, q.casefold()])
+    offset = (page - 1) * LIMIT
+    rows = db.execute(sql + ' ORDER BY type LIMIT ? OFFSET ?', (*params, LIMIT+1, 0 if key is not None else offset)).fetchall()
+    if not rows:
+        return out + '<p>No matching records. Try another type or clear the filters.</p>'
+    more = len(rows) > LIMIT
+    if key is None:
+        records = []
+        for t, model, skin, count, cls in rows[:LIMIT]:
+            target = {'id': t}
+            if tree is not None:
+                target['tree'] = tree
+                count = db.execute('SELECT instances FROM npc_usage WHERE type=? AND tree=?', (t, tree)).fetchone()[0]
+            binding = texture_link(db, skin) if skin else 'Model default' if model is not None else 'No model'
+            records.append((link(path, item_name(db, t), **target), model_link(db, model) if model is not None else None,
+                            binding, link('/npcs', count, **target) if count else None))
+        out += table('Name and type|Model|Skin override|NPC references', records)
+    else:
+        t, model, skin, count, cls = rows[0]
+        name = item_name(db, t)
+        left = [('Item type', link('/items', name, q=t))]
+        left.extend(pair for pair in entity_links(db, t) if pair[0] != PAGES[path])
+        right, bindings = appearance(db, model, skin)
+        if model is not None:
+            right.insert(0, ('Model', model_link(db, model)))
+        out += relation_map(PAGES[path], name, left, right)
+        out += table('Relation|Record', left + right)
+        out += table('Binding|Texture', bindings, 'No model texture binding recorded.')
+        if cls is not None:
+            out += f'<p>Creature class {cls} · {count:,} NPC references across all trees</p>'
+        if path == '/equipment':
+            variants = db.execute('''SELECT DISTINCT wearer,mesh FROM armour_switch WHERE group_id IN
+                (SELECT group_id FROM armour_switch WHERE mesh=?) ORDER BY wearer,mesh''', (t,)).fetchall()
+            if variants:
+                out += '<h2>Armour variants</h2>' + table('Wearer code|Item type', (
+                    (wearer, link('/items', item_name(db, mesh), q=mesh)) for wearer, mesh in variants))
+        if not npc:
+            return out
+        sites = db.execute('''SELECT tree,file,offset,main_hand,off_hand FROM npc
+            WHERE type=? AND (? IS NULL OR tree=?) ORDER BY tree,file,offset LIMIT ? OFFSET ?''',
+            (t, tree, tree, LIMIT+1, offset)).fetchall()
+        more = len(sites) > LIMIT
+
+        def hand(item):
+            return link('/items', item_name(db, item), q=item) if item else None
+
+        out += '<h2>Script references</h2>' + table('Tree|File|Offset|Main hand|Off hand', (
+            (link('/npcs', n, id=t, tree=n), file, pos, hand(main), hand(off))
+            for n, file, pos, main, off in sites[:LIMIT]))
+    pager = [link(path, title, **{**args, 'page': n}) for title, n, show in
+             [('Previous', page-1, page > 1), ('Next', page+1, more)] if show]
+    return out + f'<div class="pager">Page {page} {" ".join(pager)}</div>'
 
 
 def assets(db, path, args):
@@ -516,17 +660,11 @@ def asset_detail(db, kind, key, scope, status):
     if kind == 'texture':
         for model, node in db.execute('SELECT model,node FROM model_texture WHERE texture_id=? ORDER BY model,node', (key,)):
             left.append((f'Default · node {node}', model_link(db, model)))
-        items = db.execute('SELECT type FROM item_model WHERE skin=? AND skin<>0 ORDER BY type', (key,))
-        right.extend(('Skin override', link('/items', item_name(db, t), q=t)) for t, in items)
         for m, mat in db.execute('SELECT m.model,m.material FROM material m JOIN model_texture n USING(model,node) WHERE n.texture_id=?', (key,)):
             left.append((f'Model {m}', material_link(db, m, mat)))
     else:
         model = key if kind == 'model' else int(scope)
         if kind == 'model':
-            for t, skin in db.execute('SELECT type,skin FROM item_model WHERE ordinal=? ORDER BY type', (model,)):
-                left.append(('Skin override' if skin else 'Item', link('/items', item_name(db, t), q=t)))
-            for hero, in db.execute('SELECT DISTINCT hero_type FROM hero_animation WHERE model=?', (model,)):
-                left.insert(0, ('Hero', link('/heroes', label(db, 'hero', hero), hero=hero)))
             for mat, in db.execute('SELECT material FROM material WHERE model=? ORDER BY material', (model,)):
                 right.append(('Material', material_link(db, model, mat)))
             clips = db.execute('SELECT motion,animation FROM model_animation WHERE model=? ORDER BY motion', (model,)).fetchall()
@@ -548,10 +686,13 @@ def asset_detail(db, kind, key, scope, status):
     if kind != 'material':
         condition = 'i.ordinal=?' if kind == 'model' else '''(i.skin=? AND i.skin<>0) OR
             (coalesce(i.skin,0)=0 AND i.ordinal IN (SELECT model FROM model_texture WHERE texture_id=?))'''
-        usage = db.execute(f'''SELECT i.type,u.tree,u.instances FROM item_model i JOIN npc_usage u USING(type)
-            WHERE {condition} ORDER BY i.type,u.tree''', (key,) if kind == 'model' else (key, key))
-        details += '<h2>NPC references</h2>' + table('Item type|Tree|Instances', (
-            (link('/items', item_name(db, t), q=t), tree, n) for t, tree, n in usage))
+        usage = db.execute(f'''SELECT i.type,i.skin FROM item_model i JOIN entity e USING(type)
+            WHERE {condition} ORDER BY e.hero_type IS NULL,e.npc_count DESC,i.type''',
+            (key,) if kind == 'model' else (key, key))
+        side = left if kind == 'model' else right
+        for t, skin in usage:
+            binding = 'Skin override' if skin else 'Model default'
+            side.extend((f'{role} · {binding}', anchor) for role, anchor in entity_links(db, t))
     return (relation_map(kind.title(), label(db, kind, key, scope), left, right)
             + table('Relation|Record', left + right, 'No linked records.') + details)
 
@@ -621,7 +762,9 @@ def browse(db, path, args):
                     if kind == 'hero'
                     else link('/animations', text, body=key)
                 )
-            elif kind in ('item', 'equipment', 'creature', 'type_key', 'internal', 'sprite_ref'):
+            elif kind in ('equipment', 'creature'):
+                name = link('/equipment' if kind == 'equipment' else '/creatures', text, id=key)
+            elif kind in ('item', 'type_key', 'internal', 'sprite_ref'):
                 name = link('/items', text, q=key)
             elif kind in ('procedure', 'spawn_slot'):
                 name = link('/procedure', text, tree=scope, vector=key)
@@ -798,12 +941,19 @@ def browse(db, path, args):
         item, _, _, _, parent = rows[0]
         if parent is not None:
             item_sets.append(('Inherits from', link(path, item_name(db, parent), q=parent)))
+        bindings = []
         for model, skin in db.execute('SELECT ordinal,skin FROM item_model WHERE type=?', (item,)):
             if model is not None:
                 item_sets.append(('Model', model_link(db, model)))
-            if skin:
-                modifiers.append(('Skin override', texture_link(db, skin)))
+            edges, bindings = appearance(db, model, skin)
+            modifiers.extend(edges)
+        related = entity_links(db, item)
+        item_sets.extend(pair for pair in related if pair[0] != 'Item')
         out += relation_map('Item', item_name(db, item), item_sets, modifiers)
+        if item_sets or modifiers:
+            out += table('Relation|Record', item_sets + modifiers)
+        if bindings:
+            out += table('Binding|Texture', bindings)
         out += table(
             'Identifier|Value',
             (
@@ -845,6 +995,8 @@ def render(db, url):
         content = node(db, args)
     elif path == '/procedure':
         content = script(db, args)
+    elif path in ENTITY_TYPES:
+        content = entities(db, path, args)
     elif path in ('/models', '/textures', '/materials'):
         content = assets(db, path, args)
     elif path in PAGES:

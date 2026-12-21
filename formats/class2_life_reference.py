@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Authored class2 source cases, NOT native execution or R0 admission.
 
-Sources and precision limits: engine/docs/w1-class2-source-contract.md.
+Sources and precision limits: engine/docs/evidence/w1/w1-class2-source-contract.md.
 """
 import argparse
 from decimal import Decimal, localcontext

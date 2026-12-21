@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Skills 20/25 source-equation cases; no native execution or source/R0 admission.
 
-Contract and precision limits: engine/docs/w1-starting-art-skills-source.md.
+Contract and precision limits: engine/docs/evidence/w1/w1-starting-art-skills-source.md.
 """
 import argparse
 from decimal import Decimal, localcontext

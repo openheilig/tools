@@ -11,22 +11,25 @@
 # ponytail: one run per invocation -- the game grabs the display.
 
 set -u
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# A bare checkout resolves ROOT to the wrong place -- these scripts expect to
-# sit at <workspace>/analysis/tools/<group>/. SACRED_INSTALL and SACRED_PORT
-# are the way out when they do not.
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
-LOG="$HOME/.lgp/sacred/debug.log"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
+. "$(dirname "$0")/capture_output.sh"
 LABEL=$1
 SCRIPT=$2
 SHOTS=$3
 DUR=${4:-25}
-OUT=/tmp/shot-$LABEL
-
-rm -f /tmp/sacred-*.ppm /tmp/sacred-*.png
-mkdir -p "$OUT"
-rm -f "$LOG"
+observer=${OPENHEILIG_CAPTURE_SHIM:-"$INSTALL/shim/autopilot.so"}
+case "$observer" in
+    /*[[:space:]:]*) echo 'Invalid preload path' >&2; exit 1 ;;
+    /*) ;;
+    *) echo 'Capture requires an absolute preload path' >&2; exit 1 ;;
+esac
+if ! /usr/bin/grep -aq 'SACRED_SHOT_DIR' "$observer"; then
+    echo 'Capture refused: use a reviewed OPENHEILIG_CAPTURE_SHIM with private SACRED_SHOT_DIR support.' >&2
+    exit 1
+fi
+require_native_release
+new_capture "shot-$LABEL" "$SHOTS"
+private_home
 
 # ponytail: sound ON by default.  `--nosound` is STICKY -- the engine writes it
 # back as `SOUND : 0` in ~/.lgp/sacred/settings.cfg and the config then beats
@@ -34,19 +37,21 @@ rm -f "$LOG"
 # mutes every future launch (this cost a whole misdiagnosis, see REPORT 2.15).
 # Set SHOT_NOSOUND=1 only if you accept re-poisoning the config.
 SND=${SHOT_NOSOUND:+--nosound}
-SACRED_PRELOAD=autopilot.so SACRED_AUTO="$SCRIPT" SACRED_SHOT="$SHOTS" \
+SACRED_SHOT_DIR="$OUT" SACRED_PRELOAD="$observer" SACRED_AUTO="$SCRIPT" SACRED_SHOT="$SHOTS" \
     "$INSTALL/play.sh" $SND >"$OUT/stdout.txt" 2>&1 &
 pid=$!
 sleep "$DUR"
-kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-pkill -x sacred 2>/dev/null
+stop_owned "$pid"
 
-for f in /tmp/sacred-*.ppm; do
+for f in "$OUT"/sacred-*.ppm; do
     [ -e "$f" ] || continue
     b=$(basename "$f" .ppm)
-    magick "$f" "$OUT/$b.png" 2>/dev/null && rm -f "$f"
+    magick "$f" "$OUT/$b.png" && magick compare -metric AE "$f" "$OUT/$b.png" null: 2>/dev/null && rm -- "$f" || exit 1
 done
-cp -f "$LOG" "$OUT/debug.log" 2>/dev/null
+mv -nT -- "$LOG" "$OUT/debug.log" || exit 1
+for ms in $(printf '%s' "$SHOTS" | tr ',' ' '); do
+    [ -s "$OUT/sacred-$ms.png" ] || { echo "Missing frame $ms" >&2; exit 1; }
+done
 
 lines=$(awk 'END{print NR}' "$OUT/debug.log" 2>/dev/null); [ -n "$lines" ] || lines=0
 # `grep -c ... || echo 0` yields "0\n0" on no-match -- see AGENTS.md

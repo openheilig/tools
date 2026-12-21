@@ -11,13 +11,14 @@
 # Prints one row per position: cell, magenta pixel count, and whether the
 # magenta region touches the image border (must be 0 for the run to count).
 set -u
-OUT=/tmp/p2/loggia
-mkdir -p "$OUT"
-cd "${SACRED_PORT:-$(dirname "$0")/../../../godot-port}" || exit 1
+. "$(dirname -- "$0")/../harness.sh" || exit 1
+harness_scratch
+OUT="$RUN"
+cd "$PORT" || exit 1
 
 CX=${CX:-2320}
 for CY in $(seq "${FROM:-1922}" "${STEP:-2}" "${TO:-1948}"); do
-  timeout 300 xvfb-run -a godot --path . -- \
+  timeout 300 xvfb-run -a godot --path . -- --install="$INSTALL" \
     --at=$CX,$CY --zoom=4 --sortcube=$CX,$CY \
     --shot="$OUT/sweep_${CX}_${CY}.png" >/dev/null 2>&1
   /usr/bin/python3 - "$OUT/sweep_${CX}_${CY}.png" "$CX" "$CY" <<'PY'

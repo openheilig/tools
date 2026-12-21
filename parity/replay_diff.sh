@@ -34,13 +34,8 @@
 
 set -u
 
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# A bare checkout resolves ROOT to the wrong place -- these scripts expect to
-# sit at <workspace>/analysis/tools/<group>/. SACRED_INSTALL and SACRED_PORT
-# are the way out when they do not.
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
-PORT="$PORT"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
+harness_scratch
 
 MODE="${1:-}"
 TICKS=600
@@ -59,11 +54,11 @@ PERTURB_TICK=5
 # a recentre the actor's real movement would have produced anyway.
 ORIGIN_PERTURB_TICK=100
 
-REC=/tmp/replay_diff_a.rec
-DUMP_A=/tmp/replay_diff_a.dump
-DUMP_B=/tmp/replay_diff_b.dump
-REC_LOG=/tmp/replay_diff_rec.log
-REP_LOG=/tmp/replay_diff_rep.log
+REC=$RUN/replay_diff_a.rec
+DUMP_A=$RUN/replay_diff_a.dump
+DUMP_B=$RUN/replay_diff_b.dump
+REC_LOG=$RUN/replay_diff_rec.log
+REP_LOG=$RUN/replay_diff_rep.log
 
 OVERALL_FAIL=0
 
@@ -85,7 +80,7 @@ require_dump() {
 
 run_record() {
 	# $1 = recording path, $2 = dump path, $3 = log path
-	godot --headless --path "$PORT" -- --autoplay="$TICKS" --record="$1" --dump="$2" >"$3" 2>&1
+	timeout -k 5 120 godot --headless --path "$PORT" -- --install="$INSTALL" --autoplay="$TICKS" --record="$1" --dump="$2" >"$3" 2>&1
 	RC=$?
 	if [ "$RC" -ne 0 ]; then
 		echo "replay_diff: FAIL record pass exited $RC -- see $3"
@@ -105,10 +100,10 @@ run_replay() {
 	FALSIFY_TICK="${4:-}"
 	FALSIFY_MODE="${5:-}"
 	if [ -n "$FALSIFY_TICK" ]; then
-		godot --headless --path "$PORT" -- --replay="$REC_PATH" --dump="$DUMP_PATH" \
+		timeout -k 5 120 godot --headless --path "$PORT" -- --install="$INSTALL" --replay="$REC_PATH" --dump="$DUMP_PATH" \
 			--falsify="$FALSIFY_TICK" --falsify-mode="$FALSIFY_MODE" >"$LOG_PATH" 2>&1
 	else
-		godot --headless --path "$PORT" -- --replay="$REC_PATH" --dump="$DUMP_PATH" >"$LOG_PATH" 2>&1
+		timeout -k 5 120 godot --headless --path "$PORT" -- --install="$INSTALL" --replay="$REC_PATH" --dump="$DUMP_PATH" >"$LOG_PATH" 2>&1
 	fi
 	echo $?
 }
@@ -143,8 +138,7 @@ if [ "$RC" -ne 0 ]; then
 fi
 require_dump "$DUMP_B" "clean replay dump"
 
-CLEAN_DIFF=$(/usr/bin/diff "$DUMP_A" "$DUMP_B")
-if [ -z "$CLEAN_DIFF" ]; then
+if /usr/bin/cmp -s "$DUMP_A" "$DUMP_B"; then
 	echo "replay_diff	check=clean	verdict=PASS	$DUMP_A and $DUMP_B are byte-identical"
 else
 	echo "replay_diff	check=clean	verdict=FAIL	$DUMP_A and $DUMP_B differ -- see: /usr/bin/diff $DUMP_A $DUMP_B"
@@ -158,9 +152,9 @@ if [ "$MODE" = "--control" ]; then
 		else
 			TICK="$PERTURB_TICK"
 		fi
-		PDUMP="/tmp/replay_diff_${PMODE}.dump"
-		PLOG="/tmp/replay_diff_${PMODE}.log"
-		PDIFF="/tmp/replay_diff_${PMODE}.diff"
+		PDUMP="$RUN/replay_diff_${PMODE}.dump"
+		PLOG="$RUN/replay_diff_${PMODE}.log"
+		PDIFF="$RUN/replay_diff_${PMODE}.diff"
 		echo "replay_diff: replaying (perturbation mode=${PMODE}, tick=${TICK})..."
 		RC=$(run_replay "$REC" "$PDUMP" "$PLOG" "$TICK" "$PMODE")
 		if [ "$RC" -ne 0 ]; then
@@ -191,9 +185,9 @@ if [ "$MODE" = "--control" ]; then
 fi
 
 echo "replay_diff: checking a missing recording fails loudly..."
-MISSING_LOG=/tmp/replay_diff_missing.log
-MISSING_DUMP=/tmp/replay_diff_missing.dump
-MISSING_REC=/tmp/replay_diff_does_not_exist.rec
+MISSING_LOG=$RUN/replay_diff_missing.log
+MISSING_DUMP=$RUN/replay_diff_missing.dump
+MISSING_REC=$RUN/replay_diff_does_not_exist.rec
 rm -f "$MISSING_DUMP"
 RC=$(run_replay "$MISSING_REC" "$MISSING_DUMP" "$MISSING_LOG")
 if [ "$RC" -eq 0 ]; then

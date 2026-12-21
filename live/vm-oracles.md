@@ -1,10 +1,13 @@
 # Windows reference runs in a VM
 
-**Status:** Working procedure
+**Status:** Reference procedure recorded 2026-12-04 for the guest below.
 **Purpose:** Run your own Windows Sacred Gold install, or the 2001 Armalion
 prerelease, as a reference in a local virtual machine.
 
-Neither run is a distributable package or a pixel-parity oracle. Use your own
+These are original Windows programs, not tests of the Godot port on Windows.
+They do not replace the [Linux capture runner](../drive/README.md#native-001-observation)
+or qualify its build-specific observations. Neither run is a distributable
+package or a pixel-parity oracle. Use your own
 licensed install and keep the guest, its captures and its logs private. The
 procedures were verified on a Windows Server 2025 libvirt guest with QXL video
 and a 1024×768 RDP desktop. Substitute your own VM name, address, account and
@@ -12,6 +15,11 @@ install paths. Never put the guest password in a script or document; pass it
 through standard input from your own secret store.
 
 ## Shared setup
+
+The recorded commands assume an isolated test host and disposable guest.
+`-ac` disables X access control, `/cert:ignore` skips certificate checks and
+the `icacls` examples grant Modify to the guest's Users group, not only the
+interactive account. Do not copy those settings to a shared system.
 
 - **Video:** QXL. Standard VGA did not work.
 - **Renderer wrapper:** dgVoodoo2 2.87.3 (MS/x86 build). Output
@@ -101,8 +109,9 @@ expose engine behaviour that retail hides.
 3. Copy only dgVoodoo2's `DDraw.dll` and `D3DImm.dll` (with its config) next
    to the executable. Armalion imports DirectDraw only and gets Direct3D 7
    through `QueryInterface`.
-4. Rename the `.bik` files under `Movie\`. There is no `nomovie` switch;
-   missing movies are logged and skipped.
+4. Rename the `.bik` files under `Movie\` in the disposable copy.
+   Missing movies are logged and skipped. The startup code also tests
+   `nomovie`, but these runs did not test that argument.
 5. Launch **`armalion_us.exe`**. Its compile stamp matches the shipped
    `DEBUG.LOG`, and it carries more debug strings than `armalion.exe`. The game
    sets a 1024×768 mode, the same size as retail captures.
@@ -146,3 +155,21 @@ fires `cCreature::receive_event(DAMAGE)` traces with `Ref`, `ALVL`, `DLVL`,
 
 When finished, QUIT from the menu, unregister the task, disconnect RDP, stop
 Xvfb and eject the ISO.
+
+## Armalion build differences under Wine
+
+The original September US and December 11 programs also reached play under
+Wine 11.23 with their own data. A 1024×768 Xvfb screen did not guarantee
+a 1024×768×16 DirectDraw mode. Disabling RANDR exposed the mode but the
+exclusive switch still failed. A private 1024×768 Wine virtual desktop
+with RANDR disabled passed the switch, Direct3D 7 device creation and page
+flip. Check all three before spending an observation on the game.
+
+**December's sixth menu entry is Load, not Quit.** New Campaign opens
+character creation. Escape there closed the application. Escape during play
+opened a Sound / Options / Quit overlay over the world. **Beenden** there
+returns to the main menu. Wait for that screen, then choose its seventh
+entry, **Beenden**, to exit the program. Require exit 0 and both
+`Armalion Terminated` and `log closed` in the application log. The overlay
+alone does not establish a simulation pause. Never replay September menu
+coordinates against another screen or build.

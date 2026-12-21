@@ -12,7 +12,7 @@
 # side and ../../../godot-port/drive.gd for the port side and its two
 # additions (`key NAME MS` holds a key; `text` is refused).
 #
-# Everything lands in /tmp/drive-<label>:
+# Everything lands in private workflow scratch under drive-<label>:
 #
 #   port-<ms>.png     the port's frame at that ms
 #   retail-<ms>.png   retail's frame at that ms
@@ -44,9 +44,7 @@
 # question is "what is the port drawing".
 
 set -u
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
 
 W=1024
 H=768
@@ -57,7 +55,7 @@ SHOTS=${3:-0}
 DUR=${4:-30}
 [ $# -gt 4 ] && shift 4 || shift $#
 
-OUT=/tmp/drive-$LABEL
+. "$(dirname "$0")/capture_output.sh"
 RETAIL_OFFSET=${DRIVE_RETAIL_OFFSET:-8000}
 
 # Absolute paths for grep/diff/sed/md5sum: a Claude Code hook rewrites the bare
@@ -72,8 +70,9 @@ have godot     || die "session.sh: godot not on PATH"
 have xvfb-run  || die "session.sh: xvfb-run not installed (package xorg-server-xvfb)"
 have magick    || die "session.sh: ImageMagick 'magick' missing"
 
-rm -rf "$OUT"
-mkdir -p "$OUT"
+new_capture "drive-$LABEL" "$SHOTS"
+retail="$workflow/shot-$LABEL"
+[ ! -e "$retail" ] && [ ! -L "$retail" ] || die "Prior retail output: $retail"
 
 # ---- port ------------------------------------------------------------------
 # stderr is kept WHOLE. look.sh filters WARNING and stack-trace lines to keep
@@ -81,10 +80,17 @@ mkdir -p "$OUT"
 # those are the lines that say so.
 printf 'port: driving\n' >&2
 xvfb-run -a -s "-screen 0 ${W}x${H}x24" \
-	godot --resolution "${W}x${H}" --path "$PORT" -- \
+	godot --resolution "${W}x${H}" --path "$PORT" -- --install="$INSTALL" \
 	--drive="$SCRIPT" --shots="$SHOTS" --drive-out="$OUT" "$@" \
 	>"$OUT/port.log" 2>&1
 port_rc=$?
+[ "$port_rc" -eq 0 ] || die "Port exited $port_rc; see $OUT/port.log"
+if "$GREP" -qE '^(SCRIPT |USER )?ERROR:' "$OUT/port.log"; then
+	die "Port reported errors; see $OUT/port.log"
+fi
+for ms in $(printf '%s' "$SHOTS" | tr ',' ' '); do
+	[ -s "$OUT/port-$ms.png" ] || die "Missing port frame $ms"
+done
 
 # ---- retail ----------------------------------------------------------------
 # Same script, timestamps shifted past the menu. shot.sh owns the retail
@@ -124,16 +130,17 @@ PRELUDE=${DRIVE_RETAIL_PRELUDE:-}
 retail_ok=1
 if [ -x "$INSTALL/play.sh" ]; then
 	printf 'retail: driving (offset +%sms)\n' "$RETAIL_OFFSET" >&2
-	sh "$ROOT/analysis/tools/drive/look.sh" retail \
+	sh "$drive/look.sh" retail \
 		"$LABEL" "$retail_script" "$retail_shots" \
 		"$((DUR + RETAIL_OFFSET / 1000))" >"$OUT/retail-run.log" 2>&1 || retail_ok=0
-	cp -f "/tmp/shot-$LABEL/debug.log" "$OUT/retail.log" 2>/dev/null
+	[ "$retail_ok" -eq 1 ] || die "Incomplete retail run; see $OUT/retail-run.log"
+	mv -nT -- "$retail/debug.log" "$OUT/retail.log" || exit 1
 	# autopilot.so's own trace -- how many shots it scheduled, when it fired
 	# them, and the engine's fps. shot.sh keeps it apart from the game's log.
-	cp -f "/tmp/shot-$LABEL/stdout.txt" "$OUT/retail-autopilot.log" 2>/dev/null
+	mv -nT -- "$retail/stdout.txt" "$OUT/retail-autopilot.log" || exit 1
 	for ms in $(printf '%s' "$SHOTS" | tr ',' ' '); do
-		src="/tmp/shot-$LABEL/sacred-$((ms + RETAIL_OFFSET)).png"
-		[ -f "$src" ] && cp -f "$src" "$OUT/retail-$ms.png"
+		src="$retail/sacred-$((ms + RETAIL_OFFSET)).png"
+		mv -nT -- "$src" "$OUT/retail-$ms.png" || exit 1
 	done
 else
 	retail_ok=0
@@ -144,6 +151,7 @@ fi
 # dims: "WxH", or "missing". Printed rather than assumed -- a pair that is not
 # 1024x768 on both sides is refused below instead of being compared.
 dims() { [ -f "$1" ] && magick identify -format '%wx%h' "$1" 2>/dev/null || printf 'missing'; }
+complete=$retail_ok
 
 {
 	printf '# drive session: %s\n\n' "$LABEL"
@@ -161,12 +169,13 @@ dims() { [ -f "$1" ] && magick identify -format '%wx%h' "$1" 2>/dev/null || prin
 		pd=$(dims "$p"); rd=$(dims "$r")
 		delta='-'
 		if [ "$pd" = "${W}x${H}" ] && [ "$rd" = "${W}x${H}" ]; then
-			delta=$(python3 "$ROOT/analysis/tools/parity/png_delta.py" "$p" "$r" 2>/dev/null || echo 'refused')
+			delta=$(python3 "$drive/../parity/png_delta.py" "$p" "$r" 2>/dev/null || echo 'refused')
 		elif [ "$pd" != "${W}x${H}" ] && [ "$pd" != missing ]; then
 			delta="port is $pd, not ${W}x${H} -- NOT COMPARED"
 		elif [ "$rd" != "${W}x${H}" ] && [ "$rd" != missing ]; then
 			delta="retail is $rd, not ${W}x${H} -- NOT COMPARED"
 		fi
+		case "$delta" in -|refused|*'NOT COMPARED'*) complete=0 ;; esac
 		printf '| %s | %s | %s | %s |\n' "$ms" \
 			"$([ -f "$p" ] && echo "$p" || echo 'missing')" \
 			"$([ -f "$r" ] && echo "$r" || echo 'missing')" "$delta"
@@ -203,3 +212,4 @@ dims() { [ -f "$1" ] && magick identify -format '%wx%h' "$1" 2>/dev/null || prin
 
 cat "$OUT/report.md"
 printf '\n-> %s/report.md\n' "$OUT"
+[ "$complete" -eq 1 ] || die "Incomplete comparison; see $OUT/report.md"

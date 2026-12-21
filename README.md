@@ -8,10 +8,14 @@ The project uses the `LD_PRELOAD` shims to drive the retail game.
 Retail readers need files from an install you own. Synthetic tests and the
 recovery tools can run without launching the game. No game data is bundled.
 
-The December 5 documentation snapshot covers the capture relay, guarded capture wrappers and
-hash-checked recovery utilities. Run inputs, captures and machine-specific
-storage settings stay private. The [November 18 notes](SOURCE-UPDATE.md)
-describe that earlier update. [drive/](drive/) documents the current capture interface.
+**Godot 4.8 stable** is required for tools that launch the engine.
+The Python-only [Research Explorer](#portable-relations-database) works without
+Godot or a retail installation. The [research dashboard](https://github.com/openheilig/research/blob/main/progress.md)
+reports measured coverage, not an overall percentage of game completion.
+
+See [drive/](drive/) for the capture relay and guarded wrappers, [system/](system/)
+for hash-checked recovery, and the [November 18 inventory](SOURCE-UPDATE.md)
+for earlier additions. Run inputs, captures and storage settings stay private.
 The [findings-log checker](parity/log_check.py) validates new research entries and
 reports the pinned legacy exceptions.
 
@@ -19,11 +23,82 @@ Historical capture/patch/profiling drivers can launch, terminate or mutate local
 processes/files. Read their headers first; this source update does not
 authorize or qualify their execution.
 
+## Portable relations database
+
+Launch **OpenHeilig Research Explorer** from the tools checkout with Python
+3.11 or newer. No packages, network access or game installation are needed.
+
+```sh
+python3 progress/explorer.py
+```
+
+It opens the [committed snapshot](https://github.com/openheilig/research#portable-relations-database)
+from the sibling research checkout. For a standalone copy, download
+[explorer.py](progress/explorer.py) and the compressed database together,
+then run `python3 explorer.py openheilig-relations.sqlite.gz`. The viewer
+checks the unpacked SHA-256, uses a temporary read-only copy and listens
+only on `127.0.0.1`. Use `--no-open` to print the URL without opening a
+tab, `--port 8778` to choose a port, and Ctrl-C to stop.
+
+Use **Names** to search by label or ID across heroes, creatures, equipment,
+skills, locations, scripts and research findings. Labels retain their source
+language. A location can be a destination identifier rather than a town
+name. Unknown entries keep their IDs. Procedure vectors are local to a
+tree, and a branch finding does not describe the entire function.
+
+Technical labels are searchable, not translations. For example, item 599
+has the type key `TYPE_NATURE_WOLF_VAMP2` and model `WOLF.GRN`. An untitled
+quest can show its entry hook. A placeholder procedure shows its region
+and spawn slot. In **Names**, `portal_source` identifies the calling script;
+`position_match` is a unique same-tree XY match, not a layer or place name.
+A `vtable_slot` identifies a structural position, not a verified purpose.
+
+Open **Heroes** to follow a campaign tree or animation body. Select a
+quest, item or motion to see its map. Each branch opens a related record
+or filtered list. The center jumps to the tables, which retain every link
+even when the map previews only six per side. On small screens the branches
+stack beneath the center.
+
+Start with **Stair command remapping** on the overview to compare the
+three documented addresses. Follow callers and callees by clicking their
+addresses. Function search accepts addresses, builds, source hash fragments
+and identified names or documented purposes. Under **Quests**, choose
+tree 20 and search for 32, then follow 824 → 678 → 677. Select an item set
+or an animation ID to find other items or motion slots that share it.
+
+### Rebuild the snapshot
+
+Run `python3 -B progress/public_relations.py NATIVE CATALOGUE OUTPUT` from
+the tools checkout beside the matching engine checkout. Supply read-only
+snapshots of the native index and schema 29 catalogue. Use a new output
+path outside the repositories. Neither source database is a release file.
+
+The export keeps numerical IDs and offsets, source hashes, classification
+reasons, grades, scoped names and research titles. It omits paths,
+dialogue, book text, raw annotations, code, search indexes and save data.
+It is a selection of relations, not a backup or a replacement for the
+private tools. Review the output separately before distribution.
+
+```sql
+-- Which procedures does the Dwarf pirate quest call?
+SELECT caller, callee, file, offset FROM procedure_edge
+WHERE tree = 20 AND file = 'funkcode' AND offset IN (74493, 57827);
+
+-- How many eligible Linux functions reach each documented threshold?
+SELECT count(*) AS eligible, sum(level >= 1) AS identified,
+       sum(level >= 4) AS verified FROM progress_owner
+WHERE build = 'linux1002' AND excluded IS NULL;
+```
+
+Join native functions to outgoing edges on build, address = caller and
+variant. An edge is a text reference, not proof of execution. Join a
+script site to its catalogue source by source ID and keep tree, file and
+offset together. Behaviour links refer to the engine's behaviour catalogue.
+
 ## Role in the port
 
-The engine is a playable early alpha with a tested Seraphim opening loop, not
-a complete game or 1:1 retail replacement. These tools support implementation
-and evidence gathering; passing a component check is not whole-game acceptance.
+The engine is a playable early alpha. A prepared Godot 4.8 test reached the
+Quest 37 reload. It did not complete the campaign through ordinary play.
 
 | Tooling | What a passing result can show | Remaining limit |
 |---|---|---|
@@ -49,6 +124,9 @@ work. Tool and test counts do not imply an overall completion percentage.
 |---|---|
 | read a `.pak`, a save, or the script bytecode | [formats/](formats/) |
 | pull something out of a stripped binary | [binary/](binary/) |
+| inspect research coverage and follow references | [Research Explorer](#portable-relations-database) |
+| restore a scene unit or GPU trace from a trusted manifest | [scene restore](system/restore_cold_unit.py), [trace restore](system/restore_gpu_trace.py) |
+| understand the historical community survey | [vk/](vk/) |
 | watch, patch or trace the running game | [live/](live/) |
 | prove a decoder is right | [parity/](parity/) |
 | play the game headlessly and capture it | [drive/](drive/) |
@@ -59,21 +137,23 @@ Nothing here forms a verdict on its own. What the tools *found* is written up
 in [research](https://github.com/openheilig/research); the rule that decides when a finding counts is
 [research/method/discipline.md](https://github.com/openheilig/research/blob/main/method/discipline.md).
 
-Each directory README opens with **Status** and **Purpose** and ends with how
-the tools are verified. This follows the format described in
-[research/README.md](https://github.com/openheilig/research). The tools READMEs
-describe what to run; the investigations belong in research.
+The tools READMEs describe what to run; the investigations belong in research.
+For the restore utilities, read each script's header and `--help`. They copy
+evidence without replacing existing files; they do not replay a trace.
 
 ## Layout
 
 ```
 formats/         one parser per file format the game ships
-binary/          static recovery from the stripped binaries: vtables, functions, opcodes
+binary/          static recovery and native corpus navigation
+progress/        portable database export and offline Research Explorer
 live/            the running process, and the machine it runs on
-parity/          the gates: two independent decoders must agree
+parity/          decoder comparisons, regression gates and findings-log validation
 drive/           front-ends that play the game and capture what it drew
 shim/            32-bit LD_PRELOAD interposers
-granny_oracle/   C probes that call the retail Granny 2.x runtime
+granny_oracle/   historical Granny2 converter probes
+system/          manifest-bound scene and GPU trace recovery
+vk/              community corpus tools; no corpus or credentials included
 ```
 
 ## Running them from a fresh clone — read this first
@@ -83,6 +163,7 @@ Some scripts honor these variables; they are not universal overrides:
 ```sh
 export SACRED_INSTALL=/path/to/your/sacred/install
 export SACRED_PORT=/path/to/the/engine/checkout   # only the tools that drive it
+export OPENHEILIG_EVIDENCE=/absolute/private/output   # outside both repositories and game data
 ```
 
 **Correction, 2026-10-05:** the earlier promise that these two variables made
@@ -98,10 +179,8 @@ Start with explicit-input readers such as `formats/pak.py`,
 supply your own files. Do not copy our private install, launcher, captures or
 databases to make a corpus-specific recipe run.
 
-The retail capture chain still includes hardcoded `/tmp` paths inside the C
-shim, shared-output cleanup and process termination. Setting `TMPDIR` alone
-does not isolate it. Those legacy recipes are experimental, not a safe
-read-only health check or a standalone 0.0.1 acceptance gate.
+Workspace-only capture, retention and publication controls are not prerequisites
+for the portable viewer. Do not run native capture scripts as a health check.
 
 `parity/start_scene_gate.sh` is a world-only regression ratchet that can
 update its baseline. It is not zero-difference retail equality and does not
@@ -118,7 +197,7 @@ output (`live/altest`, `shim/*.so`) is regenerable and untracked.
 This is one of three repositories:
 
 - [engine](https://github.com/openheilig/engine) — the reimplementation: an open Sacred Gold engine on
-  Godot 4.7 that reads your own retail install.
+  Godot 4.8 stable that reads your own retail install.
 - [research](https://github.com/openheilig/research) — what the formats are, and how each finding was
   established.
 

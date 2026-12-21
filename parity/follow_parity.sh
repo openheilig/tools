@@ -36,13 +36,8 @@
 
 set -u
 
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# A bare checkout resolves ROOT to the wrong place -- these scripts expect to
-# sit at <workspace>/analysis/tools/<group>/. SACRED_INSTALL and SACRED_PORT
-# are the way out when they do not.
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
-PORT="$PORT"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
+harness_scratch
 SCREEN=${FOLLOW_PARITY_SCREEN:-1600x1000x24}
 
 OVERALL_FAIL=0
@@ -93,12 +88,12 @@ png_hash() {
 
 shot() {
 	# $1 = spawn cell "x,y", $2 = output png path
-	xvfb-run -a -s "-screen 0 $SCREEN" godot --path "$PORT" -- \
+	xvfb-run -a -s "-screen 0 $SCREEN" godot --path "$PORT" -- --install="$INSTALL" \
 		--spawn="$1" --hideplayer --zoom=1 --shot="$2" --quit-after=999 \
-		>/tmp/follow_parity_shot.log 2>&1
+		>"$RUN/follow_parity_shot.log" 2>&1
 	RC=$?
 	if [ "$RC" -ne 0 ]; then
-		echo "follow_parity: FAIL capture to $2 exited $RC -- see /tmp/follow_parity_shot.log"
+		echo "follow_parity: FAIL capture to $2 exited $RC -- see $RUN/follow_parity_shot.log"
 		exit 1
 	fi
 }
@@ -120,9 +115,9 @@ CELL_A="3232.000000,3232.000000"
 CELL_B="3232.003000,3232.004000"
 CELL_C="3232.020000,3231.980000"
 
-PNG_A=/tmp/follow_parity_a.png
-PNG_B=/tmp/follow_parity_b.png
-PNG_C=/tmp/follow_parity_c.png
+PNG_A=$RUN/follow_parity_a.png
+PNG_B=$RUN/follow_parity_b.png
+PNG_C=$RUN/follow_parity_c.png
 
 shot "$CELL_A" "$PNG_A"
 shot "$CELL_B" "$PNG_B"
@@ -153,7 +148,7 @@ else
 fi
 
 echo "follow_parity: gate 1 self-test -- a missing capture must fail loudly..."
-MISSING_PNG=/tmp/follow_parity_does_not_exist.png
+MISSING_PNG=$RUN/follow_parity_does_not_exist.png
 rm -f "$MISSING_PNG"
 MISSING_OUT=$( (require_png "$MISSING_PNG" "self-test capture") 2>&1 )
 MISSING_RC=$?
@@ -167,13 +162,13 @@ fi
 echo "follow_parity: gate 2 -- recording on-screen (camera, streamer and player mesh all live)..."
 
 TICKS=60
-REC=/tmp/follow_parity_live.rec
-LIVE_DUMP=/tmp/follow_parity_live.dump
-HEADLESS_DUMP=/tmp/follow_parity_headless.dump
-REC_LOG=/tmp/follow_parity_live_rec.log
-REP_LOG=/tmp/follow_parity_headless_rep.log
+REC=$RUN/follow_parity_live.rec
+LIVE_DUMP=$RUN/follow_parity_live.dump
+HEADLESS_DUMP=$RUN/follow_parity_headless.dump
+REC_LOG=$RUN/follow_parity_live_rec.log
+REP_LOG=$RUN/follow_parity_headless_rep.log
 
-xvfb-run -a -s "-screen 0 $SCREEN" godot --path "$PORT" -- \
+xvfb-run -a -s "-screen 0 $SCREEN" godot --path "$PORT" -- --install="$INSTALL" \
 	--record="$REC" --dump="$LIVE_DUMP" --autoplay="$TICKS" --liveview --quit-after=999 \
 	>"$REC_LOG" 2>&1
 RC=$?
@@ -184,7 +179,7 @@ fi
 require_dump "$LIVE_DUMP" "on-screen record dump"
 
 echo "follow_parity: gate 2 -- replaying headlessly (no camera, no streamer, nothing drawn)..."
-godot --headless --path "$PORT" -- --replay="$REC" --dump="$HEADLESS_DUMP" >"$REP_LOG" 2>&1
+timeout -k 5 120 godot --headless --path "$PORT" -- --install="$INSTALL" --replay="$REC" --dump="$HEADLESS_DUMP" >"$REP_LOG" 2>&1
 RC=$?
 if [ "$RC" -ne 0 ]; then
 	echo "follow_parity	check=gate2-headless-replay	verdict=FAIL	headless replay pass exited $RC -- see $REP_LOG"

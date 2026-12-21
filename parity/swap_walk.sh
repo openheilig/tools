@@ -5,15 +5,9 @@
 # regions=0. This harness proves the supported OZELT1 camp route instead.
 set -u
 
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# A bare checkout resolves ROOT to the wrong place -- these scripts expect to
-# sit at <workspace>/analysis/tools/<group>/. SACRED_INSTALL and SACRED_PORT
-# are the way out when they do not.
-INSTALL="${SACRED_INSTALL:-$ROOT/install}"
-PORT="${SACRED_PORT:-$ROOT/godot-port}"
-PORT="$PORT"
-EVIDENCE="$ROOT/analysis/evidence/p6-uat/06-06"
-mkdir -p "$EVIDENCE"
+. "$(dirname -- "$0")/../harness.sh" || exit 1
+harness_scratch
+EVIDENCE="$RUN"
 
 ROUTE="${1:-supported-in-out}"
 [ "$ROUTE" = supported-in-out ] || { printf '%s\n' "swap_walk: FAIL unsupported route '$ROUTE'"; exit 1; }
@@ -34,7 +28,6 @@ SHOT_EXT="$EVIDENCE/supported-exterior.png"
 SHOT_INT="$EVIDENCE/supported-interior.png"
 
 TICKS=90
-FAIL=0
 
 fail_artifact() {
 	printf '%s\n' "swap_walk: FAIL $1 ($2)"
@@ -59,7 +52,7 @@ printf '%s\n' "cellar-in-out verdict=BLOCKED (no cellar route attempted; no BOTH
 
 # Record and replay the measured, deterministic test-only route. The route
 # changes only the actor cell at measured cells; it does not change the trigger.
-godot --headless --path "$PORT" -- \
+godot --headless --path "$PORT" -- --install="$INSTALL" \
 	--autoplay="$TICKS" --walk-route="$ROUTE" --record="$REC" --dump="$DUMP_A" \
 	>"$REC_LOG" 2>&1
 RC=$?
@@ -67,7 +60,7 @@ RC=$?
 require_file "$REC" "recording"
 require_file "$DUMP_A" "record dump"
 
-godot --headless --path "$PORT" -- \
+godot --headless --path "$PORT" -- --install="$INSTALL" \
 	--walk-route="$ROUTE" --replay="$REC" --dump="$DUMP_B" \
 	>"$REP_LOG" 2>&1
 RC=$?
@@ -102,7 +95,7 @@ else
 fi
 
 # Default route control: same tick count, no building goal/route, zero swaps.
-godot --headless --path "$PORT" -- \
+godot --headless --path "$PORT" -- --install="$INSTALL" \
 	--autoplay="$TICKS" --spawn="$CONTROL_SPAWN" --record="$CTRL_REC" --dump="$CTRL_DUMP" \
 	>"$CTRL_LOG" 2>&1
 RC=$?
@@ -115,11 +108,11 @@ fi
 printf '%s\n' "swap_walk	check=default-zero-swap	verdict=PASS	lines=0"
 
 # Capture the two visible states at the exact measured supported footprint.
-xvfb-run -a -s "-screen 0 1600x1000x24" godot --path "$PORT" -- \
+xvfb-run -a -s "-screen 0 1600x1000x24" godot --path "$PORT" -- --install="$INSTALL" \
 	--at=3426,1834 --zoom=1 --noplayer --exterior --shot="$SHOT_EXT" >"$EVIDENCE/exterior-shot.log" 2>&1
 RC=$?
 [ "$RC" -eq 0 ] || fail_artifact "exterior frame exited $RC" "$EVIDENCE/exterior-shot.log"
-xvfb-run -a -s "-screen 0 1600x1000x24" godot --path "$PORT" -- \
+xvfb-run -a -s "-screen 0 1600x1000x24" godot --path "$PORT" -- --install="$INSTALL" \
 	--at=3427,1818 --zoom=1 --noplayer --force-interior --shot="$SHOT_INT" >"$EVIDENCE/interior-shot.log" 2>&1
 RC=$?
 [ "$RC" -eq 0 ] || fail_artifact "interior frame exited $RC" "$EVIDENCE/interior-shot.log"
@@ -132,7 +125,7 @@ printf '%s\n' "swap_walk	check=frame-evidence	verdict=PASS	interior_tick=30	retu
 
 # The live-view pass exposes the runtime apply counters; ensure it completed and
 # never showed a decode/build change during visibility application.
-xvfb-run -a -s "-screen 0 1600x1000x24" godot --path "$PORT" -- \
+xvfb-run -a -s "-screen 0 1600x1000x24" godot --path "$PORT" -- --install="$INSTALL" \
 	--autoplay="$TICKS" --walk-route="$ROUTE" --record="$LIVE_REC" --dump="$LIVE_DUMP" --liveview \
 	>"$LIVE_LOG" 2>&1
 RC=$?

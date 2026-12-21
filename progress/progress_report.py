@@ -421,7 +421,7 @@ def render(live, drift, history, binary_path, metrics, chart):
     a("")
     a("## Implementation · playable early alpha")
     a("")
-    a("December 2026 [route evidence](https://github.com/openheilig/engine/blob/main/docs/development-status.md): ordinary Seraphim play reached "
+    a("December 2026 [route evidence](https://github.com/openheilig/engine): ordinary Seraphim play reached "
       "Ancaria Quest 44; the Dwarf rescued the navigator and accepted Vernon's amulet hunt in Underworld Quest 34. "
       "A prepared 4.8 session verified the key demon reward, the last two glyphs and Valor’s Quest 51 dialogue after reload. "
       "Neither campaign ending is qualified.")

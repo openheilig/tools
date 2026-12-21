@@ -17,7 +17,7 @@ PROFILES = {
         r'|(?:android_import_manifest|preview_history|boot_bench|graphical_child|(?:test_)?(?:artifact_lifecycle|checks_runner|verify_scenarios))\.py)'
         r'|(?:checks|probes|formats|parity|shaders|view|world|prototypes/vita|docs/screenshots)/README\.md'
         r'|prototypes/vita/stage\.sh|verify/ledger\.tsv|docs/behaviours\.json'
-        r'|docs/(?:development-status|tooling|implementation-plan-2026-09-29|production-roadmap|parity-ledger|milestone-0\.0\.1(?:-worklist)?|platform/android-touch-48-adaptation|superpowers/plans/[\w-]+)\.md'),
+        r'|docs/(?:tooling|parity-ledger|platform/android-touch-48-adaptation)\.md'),
     'research': re.compile(
         r'(?:builds|engine|engine/experiments|formats|method)/[\w-]+\.md|open-questions\.md|progress\.md|progress/progress-history\.json'
         r'|assessments/(?:semantics\.json|citation-review\.tsv|domains/assessments-[a-z]+\.json)'),
@@ -42,7 +42,6 @@ def allowed(repo, path):
     if re.search(r'(?:^|[/_.-])(?:private|secrets?|credentials?|dump|trace)(?:[/_.-]|$)', path, re.I):
         return False
     if path in ('engine/generated-equipment-witness-proposal-2026-10-16.md',
-                'docs/superpowers/plans/2026-11-30-gold-parallel-execution.md',
                 'dlssnr_depth.gd', 'dlssnr_depth.gd.uid'):
         return False
     return path in ('README.md', '.gitignore') or PROFILES[repo].fullmatch(path) or (
@@ -51,6 +50,8 @@ def allowed(repo, path):
 
 def public_content(repo, path, data):
     # These appendices are local run records, not part of the contributor docs.
+    if (repo, path) == ('engine', 'docs/behaviours.json'):
+        data = re.sub(rb'"engine/donotpublish/stale-plans/docs/[^"]+\.md"', b'"Private archive"', data)
     if (repo, path) == ('engine', 'docs/parity-ledger.md'):
         data = data.partition(b'\n## Additional private observations before integration')[0].rstrip() + b'\n'
     if (repo, path) == ('engine', 'main.gd'):
@@ -85,7 +86,10 @@ def current_patch(repo, checkout, private, base, tip, env, private_text):
 
     before, after = tree(base), tree(tip)
     changed = {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
-    selected = sorted(path for path in changed if allowed(repo, path))
+    # Retired public plans are deletion-only. Other excluded files stay at base.
+    retired = {p for p in before.keys() - after.keys() if repo == 'engine' and re.fullmatch(
+        r'docs/(?:development-status|implementation-plan-2026-09-29|production-roadmap|milestone-0\.0\.1(?:-worklist)?|superpowers/plans/[\w-]+)\.md', p)}
+    selected = sorted(retired.union(path for path in changed if allowed(repo, path)))
     media = {}
     additions = set(selected) - before.keys()
     pins = private / 'audit/public-assets.sha256'
@@ -106,6 +110,9 @@ def current_patch(repo, checkout, private, base, tip, env, private_text):
         entries = []
         for path in selected:
             if path not in after:
+                if path in retired:
+                    entries.append(f'0 {"0"*40}\t{path}\0')
+                    continue
                 roots = ('checks/', 'probes/') if repo == 'engine' else ('engine/',)
                 moves = [n for n in additions if n.startswith(roots) and Path(n).name == Path(path).name]
                 if len(moves) != 1 or not path.startswith(roots):

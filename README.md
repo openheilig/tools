@@ -132,7 +132,7 @@ Quest 37 reload. It did not complete the campaign through ordinary play.
 
 Start with the [synthetic test entrypoints](SOURCE-UPDATE.md#local-test-entrypoints)
 and explicit-input readers. The engine's
-[development status](https://github.com/openheilig/engine/blob/main/docs/development-status.md)
+[development status](https://github.com/openheilig/engine)
 owns component results, playable coverage and performance limits; the
 [research findings](https://github.com/openheilig/research) own provenance.
 Use the [engine's next priorities](https://github.com/openheilig/engine#next-priorities)

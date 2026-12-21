@@ -284,6 +284,25 @@ class EngineGuardTests(unittest.TestCase):
         self.assertFalse((target / 'draft.md').exists())
         self.assertEqual(self.git(target, 'rev-list', '--count', 'HEAD'), '1')
 
+    def test_retired_plans_are_deletion_only(self):
+        plans = self.dev / 'docs/superpowers/plans'
+        plans.mkdir(parents=True)
+        old = plans / 'old.md'
+        old.write_text('former plan\n')
+        self.git(self.dev, 'add', 'docs')
+        self.record(self.dev, 'previously published plan')
+        self.git(self.dev, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        old.unlink()
+        (plans / 'next.md').write_text('private draft\n')
+        (self.dev / 'docs/behaviours.json').write_text('"engine/donotpublish/stale-plans/docs/development-status.md"\n')
+        self.git(self.dev, 'add', 'docs')
+        self.record(self.dev, 'retire plan')
+        review = self.doctor('review', '--current')
+        self.assertIn(b'-former plan', review)
+        self.assertIn(b'Private archive', review)
+        self.assertNotIn(b'private draft', review)
+        self.assertNotIn(b'donotpublish/stale-plans', review)
+
     def test_current_review_pairs_moves_and_preserves_nonrelease_files(self):
         old = self.dev / 'checks'
         old.mkdir()

@@ -42,6 +42,17 @@ class ExplorerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.page('/functions?page=-2')
 
+    def test_search_recovery_and_contextual_empty_states(self):
+        for section in ('quests', 'items', 'animations'):
+            for value in ('0xZZ', '4294967296'):
+                page = self.page(f'/{section}?q={value}')
+                self.assertIn(f'value="{value}"', page)
+                self.assertIn('role="alert"', page)
+                self.assertNotIn('Page 1', page)
+        self.assertNotIn('Page 1', self.page('/names?q=NoSuchName123456'))
+        self.assertIn('No outgoing calls', self.page('/procedure?tree=20&vector=677'))
+        self.assertIn('hero=6" aria-current="page"', self.page('/heroes?hero=6'))
+
     def test_graph_and_correspondences(self):
         evidence = json.loads((explorer.RESEARCH / 'assessments/semantics.json').read_text())
         for row in evidence['cross_build']:

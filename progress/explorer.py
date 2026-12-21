@@ -78,6 +78,17 @@ main{padding-bottom:60px}h1,h2{font:normal clamp(30px,4vw,48px)/1.12 Georgia,ser
 .stats,.pair{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:24px}.stats div{border-top:1px solid #52616a;padding-top:10px}.stats strong{font:36px Georgia;color:#f1ce92;display:block}.pair{grid-template-columns:1fr 1fr}.pair section{min-width:0}meter{width:100%;height:14px;accent-color:#86dcd7}meter::-webkit-meter-optimum-value{background:#75cac5}
 .scroll{overflow:auto}table{width:100%;text-align:left;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{padding:10px 12px;border-bottom:1px solid #2c3944}th{font-size:13px;color:#bdcbd5;background:#1a2530}tr:hover{background:#19232c}td a,code{font:15px ui-monospace,monospace}form,.pager{margin:20px 0}input,select,button{background:#192632;border:1px solid #4f6576;color:inherit;padding:10px;font:inherit;border-radius:4px;max-width:100%}input{flex:1;min-width:140px}button{background:#f1ce92;color:#182128;font-weight:600;cursor:pointer}
 @media(max-width:720px){.pair{grid-template-columns:1fr;gap:0}.stats{gap:8px}.stats strong{font-size:24px}nav{gap:12px;font-size:14px}.graph{display:flex;flex-direction:column;padding:14px;gap:12px}.graph svg{display:none}.graph .branch{width:95%;border-left:1px solid #488988;padding-left:14px}.graph .branch a:before{left:-5px}.graph .hub{margin-bottom:6px;width:100%;aspect-ratio:auto;border-radius:6px}.graph .right{border-color:#ad8955}input{flex-basis:100%}td,th{padding:9px 7px}}
+table{white-space:normal}td{overflow-wrap:anywhere}td[data-field="Procedures"] a{display:inline-block;max-width:100%;margin:4px 0}
+.graph .hub{width:192px}.branch{padding-block:5px}
+label[for=query]{color:#c4cfd5}label[for=query]+form{margin-top:8px}[role=alert]{color:#f1ce92}
+@media(max-width:720px){
+.scroll table:has(th:nth-child(4)) thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.scroll table:has(th:nth-child(4)) :is(tbody,tr){display:block}
+.scroll table:has(th:nth-child(4)) tr{padding:10px 0;border-bottom:1px solid #394652}
+.scroll table:has(th:nth-child(4)) td{display:block;border:0;padding:4px 6px}
+.scroll table:has(th:nth-child(4)) td:before{content:attr(data-field);display:block;font:13px system-ui;color:#b4c3cd}
+.graph .hub{width:100%}
+}
 """
 
 
@@ -116,13 +127,15 @@ def procedure(db, tree, vector):
     return link('/procedure', script_label(db, 'procedure', tree, vector), tree=tree, vector=vector)
 
 
-def table(headers, rows):
+def table(headers, rows, empty='No records in this snapshot.'):
+    fields = headers.split('|')
     body = ''.join(
-        '<tr>' + ''.join(f'<td>{x if x is not None else "—"}</td>' for x in row) + '</tr>' for row in rows
+        '<tr>' + ''.join(f'<td data-field="{escape(field)}">{x if x is not None else "—"}</td>'
+                         for field, x in zip(fields, row, strict=True)) + '</tr>' for row in rows
     )
     if not body:
-        return '<p>No matching records. Try another ID or clear the filters.</p>'
-    head = ''.join(f'<th>{escape(h)}</th>' for h in headers.split('|'))
+        return f'<p>{empty}</p>'
+    head = ''.join(f'<th>{escape(h)}</th>' for h in fields)
     return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
@@ -226,10 +239,10 @@ def relation_map(kind, key, left, right):
     return (
         f'<div class="maphead" id="map"><small>{len(branches)} of {total} links</small>'
         '<a href="#records">Table view ↓</a></div>'
-        f'<div class="graph" style="grid-template-rows:repeat({height},minmax(84px,auto))">'
+        f'<div class="graph" style="grid-template-rows:repeat({height},minmax(84px,1fr))">'
         f'<svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">{"".join(paths)}</svg>'
         f'<a class="hub" style="grid-row:1/{height + 1}" href="#records"><small>{escape(kind)}</small>'
-        f'<strong>{escape(str(key))}</strong><small>Source rows ↓</small></a>{"".join(branches)}</div>'
+        f'<strong>{escape(str(key)).replace("_", "_<wbr>")}</strong><small>Source rows ↓</small></a>{"".join(branches)}</div>'
         '<div id="records"><a href="#map">↑ Visual map</a></div>'
     )
 
@@ -240,7 +253,10 @@ def heroes(db, args):
     if hero not in ids:
         raise ValueError
     out = '<h1>Hero relations</h1><p>Choose a hero to explore campaign trees, motion slots and starting skills.</p>'
-    out += '<nav>' + ''.join(link('/heroes', label(db, 'hero', h), hero=h) for h in ids) + '</nav>'
+    out += '<nav aria-label="Heroes">' + ''.join(
+        f'<a href="/heroes?hero={h}"' + (' aria-current="page"' if h == hero else '')
+        + f'>{escape(label(db, "hero", h))}</a>' for h in ids
+    ) + '</nav>'
     trees = db.execute(
         'SELECT tree,campaign,count(*) FROM hero_quest WHERE hero_type=? GROUP BY tree,campaign ORDER BY tree',
         (hero,),
@@ -356,6 +372,7 @@ def node(db, args):
                 'SELECT behaviour,level,mode FROM progress_link JOIN progress_behaviour USING(behaviour) WHERE address=?',
                 (a,),
             ),
+            'No linked engine behaviors recorded.',
         )
     return out
 
@@ -373,7 +390,8 @@ def script(db, args):
         if db.execute('SELECT 1 FROM hero_quest WHERE tree=? AND quest_id=?', (tree, row[0])).fetchone():
             quest = link('/quests', script_label(db, 'quest', tree, row[0]), tree=tree, q=row[0])
     name = script_label(db, 'procedure', tree, vec)
-    out = f'<h1>{escape(name)}</h1><p>Tree {tree} · {quest} · offset {row[1]} · {row[2]} bytes</p>'
+    heading = escape(name).replace('_', '_<wbr>')
+    out = f'<h1>{heading}</h1><p>Tree {tree} · {quest} · offset {row[1]} · {row[2]} bytes</p>'
     tables = ''
     sides = [[], []]
     for title, key in [('Calls', 'caller'), ('Called by', 'callee')]:
@@ -392,6 +410,7 @@ def script(db, args):
                 (procedure(db, tree, c), procedure(db, tree, t), file, offset, op)
                 for c, t, file, offset, op in edges
             ),
+            'No outgoing calls recorded.' if key == 'caller' else 'No incoming calls recorded.',
         )
     return out + relation_map(f'Tree {tree}', name, *sides) + tables
 
@@ -429,6 +448,13 @@ def browse(db, path, args):
     q = args.get('q', '').strip()
     conditions, params, filters = [], [], ''
     numeric = q.isdecimal() or q.lower().startswith('0x')
+    invalid_id = False
+    if numeric and path in ('/quests', '/items', '/animations'):
+        try:
+            identifier = number(q)
+        except ValueError:
+            invalid_id = True
+            numeric = False
 
     def where(sql, *values):
         conditions.append(sql)
@@ -518,7 +544,7 @@ def browse(db, path, args):
         headers = 'Quest|Tree|Campaign|Hero|Offset|Procedures'
         if q:
             if numeric:
-                where('quest_id=?', number(q))
+                where('quest_id=?', identifier)
             else:
                 where(
                     "(tree,quest_id) IN (SELECT CAST(scope AS INTEGER),id FROM labels WHERE kind IN ('quest','quest_hook') AND instr(fold(label),?))",
@@ -543,7 +569,7 @@ def browse(db, path, args):
         order = 'type'
         if q:
             if numeric:
-                where('type=?', number(q))
+                where('type=?', identifier)
             else:
                 where(
                     "type IN (SELECT id FROM labels WHERE kind IN ('item','equipment','creature','type_key','internal','sprite_ref') AND instr(fold(label),?))",
@@ -585,7 +611,7 @@ def browse(db, path, args):
         order = 'body,motion'
         headers = 'Hero|Body|Model|Motion|Animation|Reference offset'
         if q and numeric:
-            where('motion=?', number(q))
+            where('motion=?', identifier)
         elif q:
             where(
                 """(model IN (SELECT id FROM labels WHERE kind='model' AND instr(fold(label),?))
@@ -607,7 +633,9 @@ def browse(db, path, args):
                 offset,
             )
 
-    out = f'<h1>{title}</h1><form action="{path}"><input type="search" name="q" aria-label="{hint}" placeholder="{hint}" value="{escape(q)}">{filters}<button>Search</button><a href="{path}">Clear</a></form>'
+    out = f'<h1>{title}</h1><label for="query">{hint}</label><form action="{path}"><input id="query" type="search" name="q" value="{escape(q)}">{filters}<button>Search</button><a href="{path}">Clear</a></form>'
+    if invalid_id:
+        return out + '<p role="alert">Enter an ID from 0 to 4294967295 or a hexadecimal ID such as 0x20.</p>'
     if conditions:
         query += ' WHERE ' + ' AND '.join(conditions)
     rows = db.execute(
@@ -653,6 +681,8 @@ def browse(db, path, args):
             [('Hero', link('/heroes', label(db, 'hero', hero), hero=hero))],
             [('Animation', link(path, label(db, 'animation', clip, model), animation=clip))],
         )
+    if not rows and page == 1:
+        return out + '<p>No matching records. Try another name or ID, or clear the filters.</p>'
     out += table(headers, rendered)
     pager = [
         link(path, label, **{**args, 'page': n})

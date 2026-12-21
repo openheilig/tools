@@ -321,7 +321,7 @@ def render_chart(out_png, out_svg, metrics):
          identity_note,
          semantic_note),
         ("Implementation", "Playable early alpha",
-         "Ordinary inputs: Ancaria Quest 44 and Underworld Quest 33. Prepared Dwarf fixture: Quest 51 reload.",
+         "Ordinary inputs: Ancaria Quest 44 and Underworld Quest 34. Prepared Dwarf fixture: Quest 51 reload.",
          implementation_note),
         ("Verified retail parity", "Not qualified",
          "Four matched opening pairs: HP, support and motion agreed in 4/4. Exact RGB frames agreed in 0/4.",
@@ -422,7 +422,7 @@ def render(live, drift, history, binary_path, metrics, chart):
     a("## Implementation · playable early alpha")
     a("")
     a("December 2026 [route evidence](https://github.com/openheilig/engine/blob/main/docs/development-status.md): ordinary Seraphim play reached "
-      "Ancaria Quest 44; a Dwarf continuation through the pirate camp reached Underworld Quest 33. "
+      "Ancaria Quest 44; the Dwarf rescued the navigator and accepted Vernon's amulet hunt in Underworld Quest 34. "
       "A prepared 4.8 session verified the key demon reward, the last two glyphs and Valor’s Quest 51 dialogue after reload. "
       "Neither campaign ending is qualified.")
     a("")

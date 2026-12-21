@@ -42,8 +42,9 @@ class ExplorerTests(unittest.TestCase):
         self.assertIn(f'{named:,} have a documented purpose', page)
         self.assertIn('campaigns-underworld-chapter-four',
                       self.page('/function?build=linux1002&address=0x082C72BA'))
-        self.assertIn('campaigns-underworld-pirate-victory',
-                      self.page('/function?build=linux1002&address=0x081A2336'))
+        idle = self.page('/function?build=linux1002&address=0x081A2336')
+        self.assertIn('campaigns-underworld-pirate-victory', idle)
+        self.assertIn('campaigns-underworld-crab-queen', idle)
         self.assertIn('080C6172', self.page('/functions?q=stair'))
         self.assertNotIn('080C6172', self.page('/functions?q=stair&build=win228eng'))
         self.assertIn('00617030', self.page('/functions?q=0x00617030'))

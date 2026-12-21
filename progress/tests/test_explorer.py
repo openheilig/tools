@@ -33,8 +33,18 @@ class ExplorerTests(unittest.TestCase):
 
     def test_report_and_search(self):
         page = self.page('/')
-        for total in ('74,592', '174,744', '14,740', '2,844', '469'):
+        for total in ('74,592', '174,744', '14,740'):
             self.assertIn(total, page)
+        identified, named = self.db.execute(
+            "SELECT count(*),sum(grade='S1b') FROM progress_identity WHERE grade IN ('S1a','S1b')"
+        ).fetchone()
+        self.assertIn(f'{identified:,}', page)
+        self.assertIn(f'{named:,} have a documented purpose', page)
+        self.assertIn('campaigns-underworld-chapter-four',
+                      self.page('/function?build=linux1002&address=0x082C72BA'))
+        idle = self.page('/function?build=linux1002&address=0x081A2336')
+        self.assertIn('campaigns-underworld-pirate-victory', idle)
+        self.assertIn('campaigns-underworld-crab-queen', idle)
         self.assertIn('080C6172', self.page('/functions?q=stair'))
         self.assertNotIn('080C6172', self.page('/functions?q=stair&build=win228eng'))
         self.assertIn('00617030', self.page('/functions?q=0x00617030'))

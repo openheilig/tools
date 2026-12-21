@@ -1,17 +1,40 @@
-# OpenHeilig — tools
+# ![OpenHeilig Tools](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/tools-banner.jpg)
 
-**Purpose:** The programs this project runs against a Sacred Gold install:
-parsers, binary-analysis helpers, parity gates, harnesses and shims.
+[Engine](https://github.com/openheilig/engine) · [Research](https://github.com/openheilig/research) · **Tools**
 
-The project uses the `LD_PRELOAD` shims to drive the retail game.
+**Explore Sacred Gold data, run independent decoders and compare the results.**
+Start with the browser-based Research Explorer or use the command-line readers
+against a copy of the game you own. No game data is bundled.
 
-Retail readers need files from an install you own. Synthetic tests and the
-recovery tools can run without launching the game. No game data is bundled.
+[Status](#status) · [Screenshots](#screenshots) · [Start here](#start-here) · [Run Explorer](#portable-relations-database) · [Coverage](#coverage) · [Layout](#layout)
 
-**Godot 4.8 stable** is required for tools that launch the engine.
-The Python-only [Research Explorer](#portable-relations-database) works without
-Godot or a retail installation. The [research dashboard](https://github.com/openheilig/research/blob/main/progress.md)
-reports measured coverage, not an overall percentage of game completion.
+## Status
+
+| Task | What you need |
+|---|---|
+| [Browse online](https://oh.rlinev.ru/relationsdb/) | A browser |
+| [Run Explorer offline](#portable-relations-database) | Python 3.11+ and the [research snapshot](https://github.com/openheilig/research#portable-relations-database) |
+| [Decode game files](formats/) | Your own install and the reader’s listed dependencies |
+| [Compare engine output](parity/) | Godot 4.8 stable for engine runs and matching reference inputs |
+
+## Screenshots
+
+**Explore a hero.** Pick a class to see which campaign scripts and animation
+slots it uses. The same viewer runs online and from the downloaded snapshot.
+
+![Hero 6 linked to both campaigns and the motion slots of two bodies](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-heroes.png)
+
+<details>
+<summary><strong>Inspect an NPC</strong> — distinguish the creature type from its name in a particular scene.</summary>
+
+![Type 146 appears as both Ice Elf and Captain of the Ice Elves](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-npcs.png)
+
+See [how placement names are resolved](https://github.com/openheilig/research#portable-relations-database)
+before joining records by type alone.
+
+</details>
+
+### Before running local tools
 
 See [drive/](drive/) for the capture relay and guarded wrappers, [system/](system/)
 for hash-checked recovery, and the [November 18 inventory](SOURCE-UPDATE.md)
@@ -118,10 +141,11 @@ variant. An edge is a text reference, not proof of execution. Join a
 script site to its catalogue source by source ID and keep tree, file and
 offset together. Behaviour links refer to the engine's behaviour catalogue.
 
-## Role in the port
+## Coverage
 
-The engine is a playable early alpha. A prepared Godot 4.8 test reached the
-Quest 37 reload. It did not complete the campaign through ordinary play.
+The Dwarf collected all three Quest 34 amulet pieces through gameplay
+inputs. A separate prepared Godot 4.8 check reached Quest 51. Neither
+result proves a complete campaign or a match with the original game.
 
 | Tooling | What a passing result can show | Remaining limit |
 |---|---|---|
@@ -132,7 +156,7 @@ Quest 37 reload. It did not complete the campaign through ordinary play.
 
 Start with the [synthetic test entrypoints](SOURCE-UPDATE.md#local-test-entrypoints)
 and explicit-input readers. The engine's
-[development status](https://github.com/openheilig/engine/blob/main/docs/development-status.md)
+[development status](https://github.com/openheilig/engine)
 owns component results, playable coverage and performance limits; the
 [research findings](https://github.com/openheilig/research) own provenance.
 Use the [engine's next priorities](https://github.com/openheilig/engine#next-priorities)

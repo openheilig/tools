@@ -10,6 +10,20 @@ failure. Keep new runs in `evidence/runs/`. The private native launch pause
 is separate: neither complete indexing nor the prepared Quest 37 reload
 authorizes a retail run.
 
+### Private Lumine2 playtests
+
+From the integrated tools directory, `sh drive/lumine.sh --target openheilig`
+runs the local Lumine2-EN player on the Bronze Seraphim opening. It uses
+a private display and an external observer, not a shipping engine feature.
+Use `--target retail --retail-run DIR` to audit an existing private relay run
+or `--target compare --retail-run DIR` to compare it to a new engine run.
+The native launch pause still applies. No run publishes data or grants parity.
+
+The printed directory contains `events.jsonl` (model proposals, input origins
+and observed results), paired images and state, and `report.json`. Missing
+milestones and differences are not passes. Movement samples do not imply
+a collision cause, and nearby ground items alone do not prove a rewarded drop.
+
 The retail input comes from `autopilot.so` in [../shim/](../shim/).
 The historical `session.sh` harness sends a shared subset of the script
 grammar to retail and the port. The native runner has its own stricter

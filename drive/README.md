@@ -15,9 +15,12 @@ authorizes a retail run.
 From the integrated tools directory, `sh drive/lumine.sh --target openheilig`
 runs the local Lumine2-EN player on the Bronze Seraphim opening. It uses
 a private display and an external observer, not a shipping engine feature.
-Use `--target retail --retail-run DIR` to audit an existing private relay run
-or `--target compare --retail-run DIR` to compare it to a new engine run.
-The native launch pause still applies. No run publishes data or grants parity.
+`--target retail` plays the owned Linux build. `--target compare` plays both
+games once, using independent displays, model histories and saves. Add
+`--retail-run DIR` to either command to audit retained retail evidence instead
+of launching retail. Live runs require standing private playtest authorization.
+This does not release the separate native qualification workflow. No run
+publishes data or grants parity.
 
 The printed directory contains `events.jsonl` (model proposals, input origins
 and observed results), paired images and state, and `report.json`. Missing

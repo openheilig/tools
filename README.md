@@ -6,7 +6,7 @@
 Start with the browser-based Research Explorer or use the command-line readers
 against a copy of the game you own. No game data is bundled.
 
-[Status](#status) · [Screenshots](#screenshots) · [Start here](#start-here) · [Run Explorer](#portable-relations-database) · [Coverage](#coverage) · [Layout](#layout)
+[Status](#status) · [Explorer screenshots](#screenshots) · [Start here](#start-here) · [Run Explorer](#portable-relations-database) · [Coverage](#coverage) · [Layout](#layout)
 
 ## Status
 
@@ -19,18 +19,55 @@ against a copy of the game you own. No game data is bundled.
 
 ## Screenshots
 
-**Explore a hero.** Pick a class to see which campaign scripts and animation
-slots it uses. The same viewer runs online and from the downloaded snapshot.
+**Research Explorer** connects game data to the scripts and models that use it.
+Pick a hero to compare campaigns. The Vampiress has different animation slots
+for her day and night forms.
 
 ![Hero 6 linked to both campaigns and the motion slots of two bodies](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-heroes.png)
 
 <details>
-<summary><strong>Inspect an NPC</strong> — distinguish the creature type from its name in a particular scene.</summary>
+<summary><strong>Quests and NPCs</strong> — follow a script call or look up a character’s name.</summary>
+
+The Dwarf’s pirate camp calls a regional setup routine, which calls the horse
+trader’s script. [Run the same query in SQLite](https://github.com/openheilig/research#query-with-sqlite).
+
+![Quest call chain from procedure 824 through 678 to 677](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-quest.png)
+
+Two NPCs can share a creature type but have different names in the script.
 
 ![Type 146 appears as both Ice Elf and Captain of the Ice Elves](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-npcs.png)
 
 See [how placement names are resolved](https://github.com/openheilig/research#portable-relations-database)
 before joining records by type alone.
+
+</details>
+
+<details>
+<summary><strong>Models, materials and textures</strong> — trace the Gladiator’s equipment to its artwork.</summary>
+
+![Gladiator model relationships](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-models.png)
+
+![Gladiator legs material and texture node](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-materials.png)
+
+![Gladiator body texture references](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-textures.png)
+
+</details>
+
+<details>
+<summary><strong>Creatures and equipment</strong> — compare skin overrides and item bindings.</summary>
+
+![Fading Spirit linked to its model and skin override](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-creatures.png)
+
+![Feac’s Torso and its asset bindings](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-equipment.png)
+
+</details>
+
+<details>
+<summary><strong>Native code</strong> — compare coverage and follow references across builds.</summary>
+
+![Dashboard separating native source recovery from engine behavior tests](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-overview.png)
+
+![Stair command references and corresponding Windows addresses](https://raw.githubusercontent.com/openheilig/engine/main/docs/screenshots/explorer-references.png)
 
 </details>
 

@@ -290,5 +290,5 @@ for the publication workflow and what stays in local evidence storage.
 
 ## Licence
 
-MIT — see [LICENSE](LICENSE). Covers this source only; it grants no rights in
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE) covers this source only; it grants no rights in
 Sacred or Sacred Gold.

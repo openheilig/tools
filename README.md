@@ -292,25 +292,3 @@ for the publication workflow and what stays in local evidence storage.
 
 MIT — see [LICENSE](LICENSE). Covers this source only; it grants no rights in
 Sacred or Sacred Gold.
-
-## A deliberate omission in `live/patch_1002.py`
-
-The LGP Linux build needs two unrelated kinds of patch to run today. This
-repository carries only one of them.
-
-**Included — compatibility.** A 2005 binary against modern glvnd, Wayland and
-X: the GL extension block, the eighteen capability-check sites that read a
-now-NULL `glGetString`, the failure branch that follows, the VRAM cache that
-parses an `Xorg.0.log` Wayland does not produce, and the launcher dialog.
-
-**Not included — activation.** The sites that defeat a technological
-protection measure are kept outside this repository. Distributing a tool
-primarily designed to circumvent such a measure is prohibited in its own
-right, separately from copyright — US DMCA §1201(a)(2)/(b)(1), EU InfoSoc
-Directive Art. 6(2) — and the interoperability carve-outs do not clearly
-reach access-control bypass.
-
-`live/patch_1002.py` loads those sites from a private module if it is present
-and prints `(activation sites not present -- compatibility patches only)` if it
-is not. On an already-activated install the compatibility patches alone produce
-a working binary.

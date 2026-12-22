@@ -422,6 +422,49 @@ class ObservationLedgerTests(unittest.TestCase):
         self.assertEqual(driver.validate_observation_ledger(run, directory=self.directory),
                          {101: ["font"], 202: []})
 
+    def test_completed_checkpoints_free_capacity_but_pending_ones_do_not(self):
+        run = self.run
+        events = run["relay_events"]
+        # Expand the prefix to 64 captures, retaining both later relay requests.
+        prefix, ready, *dynamic = events
+        dynamic = dynamic[2:]  # Replace the original prefix DONE and validation.
+        completed = []
+        initial = [{"shot_ms": ms, "observers": []} for ms in range(10, 74)]
+        run["initial_observers"] = initial
+        run["accepted_observers"][:1] = initial
+        run["shots_ms"][:1] = [s["shot_ms"] for s in initial]
+        prefix.update(shots_ms=run["shots_ms"][:64], initial_observers=initial)
+        captures = []
+        for frame, row in enumerate(initial, 1):
+            ms = row["shot_ms"]
+            capture = dict(row, actual_ms=ms + 1, frame=frame)
+            self.snapshot(capture, 0)
+            captures.append(capture)
+            completed.extend([self.native(0, 3, ms + 1, ms, frame, 0),
+                {"event": "checkpoint_validated", "request_id": 0, "context": "provisional",
+                 "capture": capture}])
+        run["captures"][:1] = captures
+        for event in dynamic:
+            if event["event"] == "native_reply":
+                event["detail"] += 63
+            elif event["event"] == "checkpoint_validated":
+                capture = run["captures"][63 + event["request_id"]]
+                capture["frame"] += 63
+                self.snapshot(capture, 0)
+                event["capture"] = capture
+        events[:] = [prefix, ready, *completed, *dynamic]
+        self.bind(run)
+        accepted = driver.validate_observation_ledger(run, directory=self.directory)
+        self.assertEqual(list(accepted), run["shots_ms"])
+
+        # A journal claiming admission before any of the 64 slots drained is invalid.
+        for reply in completed[::2]:
+            reply["native_now_ms"] = 100
+        events[:] = [prefix, ready, *dynamic[:4], *completed, *dynamic[4:]]
+        self.bind(run)
+        with self.assertRaisesRegex(ValueError, "pending"):
+            driver.validate_observation_ledger(run, directory=self.directory)
+
     def test_empty_final_capture_set_is_not_a_complete_ledger(self):
         run = copy.deepcopy(self.run)
         run.update(initial_observers=[], accepted_observers=[], shots_ms=[], captures=[])

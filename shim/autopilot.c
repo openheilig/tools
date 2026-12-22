@@ -599,13 +599,13 @@ int SDL_GetModState(void) {
 typedef void (*readpixfn)(int, int, int, int, unsigned, unsigned, void *);
 typedef void (*swapfn)(void);
 
-/* 06-02: raised 16 -> 64 -- a fire-frame series needs a 250 ms cadence
- * window (12-16 shots) plus settle frames plus a same-run control arm,
- * and retail runs are slow, so batching shots beats re-booting the game. */
+/* Initial schedules and outstanding relay work share this many slots.
+ * ACK/FINISH report the lifetime count, never a wrapped slot number. */
 #define MAXSHOT 64
 static long shot_at[MAXSHOT];
 static unsigned long shot_observers[MAXSHOT];
-static int  nshot, shot_done[MAXSHOT];
+static uint32_t first_shot, nshot;
+static int shot_done[MAXSHOT];
 static int  shot_w = 1024, shot_h = 768;
 static const char *shot_dir = "/tmp";
 
@@ -679,8 +679,8 @@ static void shots_init(void) {
         shot_at[i] = pending_at[i];
         shot_observers[i] = pending_observers[i];
     }
-    nshot = (int)count;
-    fprintf(stderr, "[autopilot] %d screenshots scheduled\n", nshot);
+    nshot = count;
+    fprintf(stderr, "[autopilot] %u screenshots scheduled\n", nshot);
 }
 
 static uint32_t shot_request_id[MAXSHOT];
@@ -690,8 +690,7 @@ static int relay_inputs_drained(void) {
 }
 
 static int relay_captures_drained(void) {
-    for (int i = 0; i < nshot; i++) if (!shot_done[i]) return 0;
-    return 1;
+    return first_shot == nshot;
 }
 
 static void relay_start(void) {
@@ -701,7 +700,7 @@ static void relay_start(void) {
             relay_fail(0, 6, (uint32_t)i);
         if (steps[i].ms > relay_last_input) relay_last_input = steps[i].ms;
     }
-    for (int i = 0; i < nshot; i++) {
+    for (uint32_t i = 0; i < nshot; i++) {
         if (shot_at[i] < 0 || shot_at[i] >= (long)relay_deadline)
             relay_fail(0, 6, (uint32_t)i);
         if (shot_at[i] > relay_last_shot) relay_last_shot = shot_at[i];
@@ -778,16 +777,18 @@ static void relay_command(void) {
         if ((op == 4 && !mask) || (op == 2 && count)) relay_fail(id, 3, count);
         uint32_t refusal = observer_refusal(mask, (uint64_t)base + arg);
         if (refusal) relay_fail(id, refusal, count);
-        if (nshot == MAXSHOT) relay_fail(id, 4, 0);
+        if (nshot - first_shot == MAXSHOT) relay_fail(id, 4, 0);
         uint64_t wanted = (uint64_t)base + arg;
         if (wanted >= relay_deadline || wanted > INT32_MAX ||
             (relay_last_input >= 0 && wanted <= (uint64_t)relay_last_input) ||
             (relay_last_shot >= 0 && wanted <= (uint64_t)relay_last_shot))
             relay_fail(id, 6, 0);
-        shot_at[nshot] = (long)wanted;
-        shot_observers[nshot] = mask;
-        shot_request_id[nshot] = id;
-        shot_done[nshot++] = 0;
+        unsigned slot = nshot % MAXSHOT;
+        shot_at[slot] = (long)wanted;
+        shot_observers[slot] = mask;
+        shot_request_id[slot] = id;
+        shot_done[slot] = 0;
+        nshot++;
         relay_last_shot = (long)wanted;
         relay_reply(id, 2, (uint32_t)t, (uint32_t)wanted, (uint32_t)nshot, (uint32_t)mask);
     } else {
@@ -1202,7 +1203,8 @@ void SDL_GL_SwapBuffers(void) {
     if (route_font_frame) route_font_frame(frames);
     long t = now_ms() - t0_ms;
     if (route_clock) route_clock(t, frames, completed_steps, queued_events, delivered_events);
-    for (int i = 0; i < nshot; i++)
+    for (uint32_t sequence = first_shot; sequence < nshot; sequence++) {
+        int i = sequence % MAXSHOT;
         if (!shot_done[i] && t >= shot_at[i]) {
             /* A requested source window belongs to one snapshot only. Other
              * due shots must not inherit its fulfilled producer-frame proof. */
@@ -1261,7 +1263,6 @@ void SDL_GL_SwapBuffers(void) {
                 }
                 observation_active_slot = -1;
             } else if (relay_active && shot_request_id[i] && !relay_inputs_drained()) break;
-            shot_done[i] = 1;
             long dt = t - fps_prev_t;
             fprintf(stderr, "[autopilot] FPS t=%ld frames=%lu interval=%lu in %ldms => %.2f fps\n",
                     t, frames, frames - frames_prev, dt,
@@ -1277,8 +1278,12 @@ void SDL_GL_SwapBuffers(void) {
                 relay_reply(shot_request_id[i], 3, (uint32_t)finished,
                             (uint32_t)shot_at[i], (uint32_t)frames, (uint32_t)completed_steps);
             }
+            observation_capture_frame[i] = 0;
+            shot_done[i] = 1;
+            while (first_shot < nshot && shot_done[first_shot % MAXSHOT]) first_shot++;
             break; /* Preserve strict capture order and one native frame per pair. */
         }
+    }
     for (int i = 0; i < wt_n; i++)
         if (!wt_done[i] && t >= wt_at[i]) { wt_done[i] = 1; watch_now(wt_at[i]); }
     for (int i = 0; i < 3; i++)

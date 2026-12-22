@@ -1132,8 +1132,9 @@ def validate_observation_ledger(run, *, directory=None):
     if type(after) is not int or not 0 <= after <= 2147483647:
         raise ValueError("selective ledger lacks a valid scene phase")
 
-    def selections(rows, *, allow_empty=False):
-        if not isinstance(rows, list) or not (0 if allow_empty else 1) <= len(rows) <= 64:
+    def selections(rows, *, allow_empty=False, streamed=False):
+        if (not isinstance(rows, list) or (not allow_empty and not rows)
+                or (not streamed and len(rows) > 64)):
             raise ValueError("selective ledger lacks bounded initial/accepted selections")
         result = {}
         for row in rows:
@@ -1151,7 +1152,7 @@ def validate_observation_ledger(run, *, directory=None):
         return result
 
     initial = selections(run.get("initial_observers"), allow_empty=run.get("relay") is True)
-    accepted = selections(run.get("accepted_observers"))
+    accepted = selections(run.get("accepted_observers"), streamed=run.get("relay") is True)
     shots = run.get("shots_ms")
     if (not isinstance(shots, list) or any(type(ms) is not int for ms in shots)
             or shots != list(accepted) or shots[:len(initial)] != list(initial)
@@ -1233,6 +1234,7 @@ def validate_observation_ledger(run, *, directory=None):
         raise ValueError("selective relay ledger lacks accepted commands")
     requested, transmitted, admitted, acknowledgements, done, validated = [], {}, [], {}, {}, {}
     previous_now, ready = -1, False
+    pending_shots = len(initial)
     for index, event in enumerate(events[1:], 1):
         kind = event.get("event")
         if kind == "requested":
@@ -1268,7 +1270,12 @@ def validate_observation_ledger(run, *, directory=None):
                 if ms in done:
                     raise ValueError("selective relay capture completion is duplicated")
                 done[ms] = (index, event)
+                pending_shots -= 1
             elif status in (1, 2, 5):
+                if status == 2:
+                    pending_shots += 1
+                    if pending_shots > 64:
+                        raise ValueError("selective relay exceeds pending capture capacity")
                 if identifier in acknowledgements:
                     raise ValueError("selective relay acknowledgement is duplicated")
                 acknowledgements[identifier] = (index, event)
@@ -1551,7 +1558,9 @@ class RelaySession:
             capture, state = validate_capture(self.directory, value, self.steps, previous, context,
                 observers=self.shot_observers[value], enabled_observers=self.enabled_observers,
                 bridge_after_ms=self.bridge_after_ms)
-            scene_sequence = 1 + sum("scene" in row["observers"] for row in self.captures)
+            scene_sequence = None
+            if self.scene_config is not None and "scene" in self.shot_observers[value]:
+                scene_sequence = 1 + sum("scene" in row["observers"] for row in self.captures)
             validate_scene_capture_configuration(state, self.scene_config, scene_sequence)
             if state["actual_ms"] > now or state["frame"] != detail or state["input"]["completed_steps"] != extra:
                 raise ValueError("native DONE does not match checkpoint state")

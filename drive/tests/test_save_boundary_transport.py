@@ -134,6 +134,32 @@ class CaptureProcess:
 @unittest.skipUnless(os.environ.get("OPENHEILIG_SAVE_BOUNDARY_PRELOAD_DIR"),
                      "integration owner supplies freshly built authored artifacts")
 class SaveBoundaryTransportTests(unittest.TestCase):
+    def test_completed_slot_can_wrap_while_other_checkpoints_are_pending(self):
+        # Reuse the first slot with a different producer. Its old frame must
+        # not leak into the new request or let it jump the remaining queue.
+        native = CaptureProcess(self, mask=3, shots=",".join(map(str, range(1, 65))),
+                                observers="1" + ",0" * 63)
+        native.frame(1)
+        native.frame(2)
+        self.assertEqual(native.reply()[2:6], (0, 3, 2, 1))
+        native.send(packet(1, 4, 61, mask=2))
+        native.frame(3)
+        self.assertEqual(native.reply()[2:], (1, 2, 3, 65, 65, 2))
+        for wanted in range(2, 65):
+            if wanted != 2:
+                native.frame(wanted + 1)
+            done = native.reply()
+            self.assertEqual((done[2], done[3], done[5]), (0, 3, wanted))
+        native.frame(66)
+        native.frame(67)
+        self.assertEqual(native.reply()[2:6], (1, 3, 67, 65))
+        snapshots = native.rows("snapshot")
+        self.assertEqual([s["mask"] for s in snapshots], [1] + [0] * 63 + [2])
+        self.assertEqual(native.rows("scene_request")[0]["target"], snapshots[-1]["frame"])
+        native.send(packet(2, 3))
+        native.frame(68)
+        self.assertEqual(native.reply()[2:], (2, 5, 68, 0, 65, 0))
+
     def test_busy_owner_defers_original_requests_and_windows_until_ready(self):
         # Removing the phase check captures/writes pixels (or arms a window)
         # while the authored Save owner is busy. Every assertion observes the

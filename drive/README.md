@@ -137,7 +137,10 @@ Report those captures as corrected, never as unmodified retail. The optional
 establish event order or equivalent gameplay.
 
 Use `--relay` to read bounded JSON input, checkpoint and finish commands
-from stdin. Rebuild both shims together. With `--frame-clock`, successful
+from stdin. Rebuild both shims together. The 64 capture slots limit the initial
+schedule and outstanding requests, not the total number of captures. Each
+completed capture frees its slot; keep its files for the final audit.
+The process deadline and 1,024-input limit still apply. With `--frame-clock`, successful
 reports require at least one sampled checkpoint and matching input receipts.
 Use `--bind-runtime-inputs` only with an owned `OPENHEILIG_CONTENT_MEASURER`
 Godot script and a sibling engine checkout. The optional writer probe also
